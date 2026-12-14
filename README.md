@@ -21,3 +21,9 @@ As is standard for a Gradle project, artifacts can be generated with:
 ./gradlew build
 ```
 The agent artifact will be generated in the `agent/build/libs` directory.
+
+## Modifications (modern-lunar branch)
+
+Ported to the Genesis-based Lunar Client (2026) and reduced to cosmetic/QoL tweaks: new tree-based
+transform engine (`agent/src/main/kotlin/com/solartweaks/engine/`), offline harness (`OfflineHarness`),
+relocated dependencies, removed gameplay/anticheat/auth/telemetry modules. See ../../README.md.

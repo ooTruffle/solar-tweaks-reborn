@@ -1,62 +1,45 @@
-import java.security.MessageDigest
+import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
+import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
     kotlin("jvm")
     kotlin("plugin.serialization")
+    id("com.github.johnrengelman.shadow")
 }
 
 dependencies {
-    implementation(project(":util"))
+    val asmVersion = "9.7.1"
+    implementation("org.ow2.asm:asm:$asmVersion")
+    implementation("org.ow2.asm:asm-tree:$asmVersion")
+    implementation("org.ow2.asm:asm-analysis:$asmVersion")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.4.1")
 }
 
 tasks {
+    withType<KotlinCompile> { kotlinOptions.jvmTarget = "1.8" }
+
     processResources {
-        expand("version" to version)
+        filesMatching("version.txt") { expand("version" to project.version) }
     }
 
-    jar {
-        archiveBaseName.set("Solar-Engine")
-
-        from(configurations.runtimeClasspath.get().map { if (it.isDirectory) it else zipTree(it) })
-        duplicatesStrategy = DuplicatesStrategy.EXCLUDE
-
+    named<ShadowJar>("shadowJar") {
+        archiveBaseName.set("solar-engine-modern")
+        archiveClassifier.set("")
+        // Genesis (Lunar's loader) ships its own ASM on the system class path, and Fabric
+        // profiles may ship their own Kotlin. Relocate everything we bundle so nothing collides.
+        relocate("org.objectweb.asm", "com.solartweaks.shaded.asm")
+        relocate("kotlinx", "com.solartweaks.shaded.kotlinx")
+        relocate("kotlin", "com.solartweaks.shaded.kotlin")
+        relocate("org.intellij", "com.solartweaks.shaded.intellij")
+        relocate("org.jetbrains.annotations", "com.solartweaks.shaded.jetbrains.annotations")
+        exclude("META-INF/*.kotlin_module", "META-INF/versions/**", "META-INF/maven/**", "module-info.class")
         manifest {
             attributes(
-                "Premain-Class" to "com.solartweaks.engine.AgentMainKt",
-                "Main-Class" to "com.solartweaks.engine.Main"
+                "Premain-Class" to "com.solartweaks.engine.AgentMain",
+                "Main-Class" to "com.solartweaks.engine.OfflineHarness"
             )
         }
     }
 
-    register("updaterConfig") {
-        dependsOn("jar")
-        doLast {
-            val engineFile = jar.get().outputs.files.singleFile
-            val hash = MessageDigest.getInstance("SHA-1")
-            val sha1 = hash.digest(engineFile.readBytes()).joinToString("") { "%02x".format(it) }
-
-            File(buildDir, "updater.json").writeText(
-                """
-                {
-                    "version": "$version",
-                    "filename": "${engineFile.name}",
-                    "sha1": "$sha1"
-                }
-                """.trimIndent()
-            )
-        }
-    }
-
-    fun javaRunTask(name: String, mainName: String) {
-        register<JavaExec>(name) {
-            dependsOn("jar")
-            classpath(jar.get().outputs.files.singleFile.absolutePath)
-            workingDir = rootDir
-            mainClass.set("com.solartweaks.engine.$mainName")
-        }
-    }
-
-    javaRunTask("generateConfigurations", "GenerateConfigurations")
-    javaRunTask("generateFeatures", "GenerateFeatures")
+    named("build") { dependsOn("shadowJar") }
 }

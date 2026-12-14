@@ -1,39 +1,55 @@
 package com.solartweaks.engine
 
-import com.solartweaks.engine.tweaks.*
-import com.solartweaks.engine.util.FinderContext
-import com.solartweaks.engine.util.findMainLoader
 import java.io.File
+import java.lang.instrument.ClassFileTransformer
 import java.lang.instrument.Instrumentation
+import java.security.ProtectionDomain
+import java.util.concurrent.ConcurrentHashMap
 
-lateinit var globalInstrumentation: Instrumentation
-lateinit var globalConfiguration: Configuration
+object VersionDummy
 
-val finders = FinderContext(debug = true)
-val mainLoader by lazy {
-    globalInstrumentation.findMainLoader().also {
-        if (it == ClassLoader.getSystemClassLoader()) error("Invalid main Lunar Loader $it")
-    }
+val version: String by lazy {
+    VersionDummy::class.java.classLoader?.getResourceAsStream("version.txt")?.readBytes()?.decodeToString()?.trim()
+        ?: "unknown"
 }
 
-fun premain(arg: String?, inst: Instrumentation) {
-    println("Solar Engine version $version")
+object AgentMain {
+    @JvmStatic
+    fun premain(arg: String?, inst: Instrumentation) {
+        println("[SolarEngine] Solar Engine (modern Lunar port) v$version")
+        val configFile = File(if (arg.isNullOrBlank()) "config.json" else arg)
+        println("[SolarEngine] Using config file ${configFile.absolutePath} (exists: ${configFile.exists()})")
+        val config = loadConfig(configFile)
+        println("[SolarEngine] Configuration: $config")
 
-    val configFile = File(arg ?: "config.json")
-    println("Using config file $configFile")
+        val engine = Engine(config)
+        val seen = ConcurrentHashMap.newKeySet<String>()
 
-    globalConfiguration = loadConfig(configFile)
-    println("Configuration: $globalConfiguration")
-
-    globalInstrumentation = inst
-
-    finders.registerWith(inst)
-    inst.installAntiClassLoader()
-
-    initTweaks()
-    initInternalTweaks()
-    initCapeSystemTweaks()
-    initCustomCommands()
-    initBridge()
-    initRichPresence()
+        inst.addTransformer(object : ClassFileTransformer {
+            // All parameters nullable: the JVM passes null loader/protectionDomain for some
+            // definitions, and a Kotlin non-null check there would silently skip the class.
+            override fun transform(
+                loader: ClassLoader?,
+                className: String?,
+                classBeingRedefined: Class<*>?,
+                protectionDomain: ProtectionDomain?,
+                classfileBuffer: ByteArray?
+            ): ByteArray? {
+                if (classfileBuffer == null) return null
+                return try {
+                    val result = engine.transform(className, classfileBuffer) ?: return null
+                    for (a in result.applied) {
+                        val key = "${a.tweak}|${a.className}|${a.method}"
+                        if (seen.add(key) || config.debug) {
+                            println("[SolarEngine] ${a.tweak}: ${a.className}.${a.method}: ${a.detail}")
+                        }
+                    }
+                    result.bytes
+                } catch (t: Throwable) {
+                    println("[SolarEngine] Failed to transform $className, leaving it untouched: $t")
+                    null
+                }
+            }
+        })
+    }
 }

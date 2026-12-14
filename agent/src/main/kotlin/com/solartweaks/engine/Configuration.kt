@@ -25,6 +25,14 @@ fun loadConfig(file: File): Configuration =
             println("[SolarEngine] Failed to load configuration from $file, using defaults: $it")
         }
         .getOrElse { Configuration() }
+        .resolvePaths(file)
+
+/** A blank asset-override directory means "overrides" next to the config file. */
+private fun Configuration.resolvePaths(configFile: File): Configuration {
+    val ao = modules.assetOverrides
+    val dir = ao.directory.ifBlank { File(configFile.absoluteFile.parentFile, "overrides").path }
+    return copy(modules = modules.copy(assetOverrides = ao.copy(directory = File(dir).absolutePath.replace('\\', '/'))))
+}
 
 @Serializable
 data class Configuration(
@@ -40,7 +48,34 @@ data class Modules(
     val removeMousePopup: Toggle = Toggle(true),
     val removeProfilesCap: Toggle = Toggle(true),
     val lunarOverlays: Toggle = Toggle(false),
-    val removePromotions: Toggle = Toggle(false)
+    val removePromotions: Toggle = Toggle(false),
+    val assetOverrides: AssetOverrides = AssetOverrides(),
+    val mainMenu: MainMenu = MainMenu()
+)
+
+@Serializable
+data class AssetOverrides(
+    /**
+     * Folder whose "assets/..." files replace Lunar's own (same relative path), e.g.
+     * assets/lunar/logo/logo-32x32.png. Also holds optional menu.css / menu.js, which are
+     * added to the main menu page. Blank = "overrides" next to config.json.
+     */
+    val directory: String = "",
+    val isEnabled: Boolean = true
+)
+
+@Serializable
+data class MainMenu(
+    /**
+     * Icon buttons to remove from the main menu. Known keys: btnMenu, btnLocker, btnSatellite,
+     * btnXboxFriends, btnOptions, btnLanguage, btnRealms, btnRewindEditor, btnReplayViewer,
+     * btnFlashback, btnModMenu (Fabric/Forge mod menu).
+     */
+    val hideButtons: List<String> = listOf(
+        "btnSatellite", "btnXboxFriends", "btnLanguage", "btnRealms",
+        "btnRewindEditor", "btnReplayViewer", "btnFlashback"
+    ),
+    val isEnabled: Boolean = true
 )
 
 @Serializable

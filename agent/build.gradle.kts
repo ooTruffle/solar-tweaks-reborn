@@ -17,6 +17,9 @@ dependencies {
 
 tasks {
     withType<KotlinCompile> { kotlinOptions.jvmTarget = "1.8" }
+    // SolarHooks.java is transplanted into Lunar classes: keep it plain Java 8 bytecode
+    // (StringBuilder concat, no invokedynamic).
+    withType<JavaCompile> { options.release.set(8) }
 
     processResources {
         filesMatching("version.txt") { expand("version" to project.version) }

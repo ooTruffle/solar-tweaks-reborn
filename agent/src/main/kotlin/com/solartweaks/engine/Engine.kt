@@ -11,7 +11,8 @@ val targetPrefixes = listOf("com/moonsworth/", "com/lunarclient/", "lunar/")
 /** Single Minecraft classes we touch (exact internal names): the cape lookups, for Clientmetics capes. */
 val targetClasses = setOf(
     "net/minecraft/client/renderer/entity/layers/LayerCape",
-    "net/minecraft/client/entity/AbstractClientPlayer"
+    "net/minecraft/client/entity/AbstractClientPlayer",
+    "io/sentry/Sentry" // privacy.blockCrashReports
 )
 
 data class Applied(val tweak: String, val className: String, val method: String, val detail: String)

@@ -56,7 +56,7 @@ private fun MethodNode.overwrite(load: InsnList.() -> Unit) {
     maxLocals = Type.getArgumentsAndReturnSizes(desc).shr(2) // recomputed by COMPUTE_MAXS anyway
 }
 
-private fun MethodNode.stubVoid() = overwrite { }
+internal fun MethodNode.stubVoid() = overwrite { }
 
 /** Strip StringConcatFactory control characters so user text can't break a recipe. */
 private fun String.recipeSafe() = replace("\u0001", "").replace("\u0002", "")
@@ -175,7 +175,7 @@ val allTweaks: List<Tweak> = listOf(
         matchMethod = { _, m -> m.desc == "(Lcom/lunarclient/gameipc/promotion/v1/PendingPromotionUpdatePush;)V" },
         apply = { _, m, _ -> m.stubVoid(); "pending-promotion push handler -> no-op" }
     ),
-) + assetTweaks
+) + assetTweaks + privacyTweaks
 
 private fun profileCapSites(m: MethodNode): List<IntInsnNode> =
     m.instructions.filterIsInstance<IntInsnNode>().filter { insn ->

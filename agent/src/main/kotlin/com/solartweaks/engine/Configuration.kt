@@ -51,7 +51,17 @@ data class Modules(
     val removePromotions: Toggle = Toggle(false),
     val assetOverrides: AssetOverrides = AssetOverrides(),
     val mainMenu: MainMenu = MainMenu(),
-    val clientmeticsCapes: ClientmeticsCapesModule = ClientmeticsCapesModule()
+    val clientmeticsCapes: ClientmeticsCapesModule = ClientmeticsCapesModule(),
+    val privacy: Privacy = Privacy()
+)
+
+@Serializable
+data class Privacy(
+    /** Never start Lunar's Sentry crash reporter, so crashes, breadcrumbs and logs are not sent. */
+    val blockCrashReports: Boolean = true,
+    /** Send Lunar's analytics events (analytics.lunarclientprod.com) nowhere: a closed local port. */
+    val blockAnalytics: Boolean = true,
+    val isEnabled: Boolean = true
 )
 
 @Serializable

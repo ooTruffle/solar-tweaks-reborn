@@ -28,7 +28,7 @@ pub fn parse_accent(text: &str) -> Result<Option<[u8; 3]>, String> {
     parse_hex(value).map(Some).ok_or_else(|| format!("ACCENT is not #rrggbb or null: {expr}"))
 }
 
-fn parse_hex(s: &str) -> Option<[u8; 3]> {
+pub fn parse_hex(s: &str) -> Option<[u8; 3]> {
     let h = s.strip_prefix('#')?;
     if !h.is_ascii() {
         return None;

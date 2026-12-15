@@ -128,7 +128,8 @@ final class SolarHooks {
                 }
                 return new ByteArrayInputStream(b);
             }
-            if (s.indexOf("hasScrollbarCompensation") < 0) return new ByteArrayInputStream(b);
+            s = solar$noUpsell(s);
+            if (s.indexOf("hasScrollbarCompensation") < 0) return new ByteArrayInputStream(s.getBytes("UTF-8"));
             java.util.regex.Matcher c = java.util.regex.Pattern.compile(
                     "\\[\"\\(\",([\\w$]+)\\.itemCount,\"\\)\"\\]").matcher(s);
             if (c.find()) {
@@ -153,6 +154,32 @@ final class SolarHooks {
         } catch (Throwable t) {
             return new ByteArrayInputStream(b);
         }
+    }
+
+    /**
+     * The wardrobe's store upsells: the cart "Shop" button under the sidebar (renders nothing) and,
+     * for players without Lunar+, the "Lunar+ color" nametag section, which for them is only a
+     * Subscribe prompt (the whole section renders nothing). Shapes that don't match stay as they are.
+     */
+    static String solar$noUpsell(String s) {
+        int shop = s.indexOf("shopText,type:");
+        if (shop >= 0) {
+            java.util.regex.Matcher b = java.util.regex.Pattern.compile(
+                    "[\\w$]+\\.jsx\\([\\w$]+,\\{children:[\\w$]+\\.jsx\\([\\w$]+,\\{stretch:!0,icon:").matcher(s);
+            int at = -1;
+            b.region(Math.max(0, shop - 4000), shop);
+            while (b.find()) at = b.start();
+            if (at > 0 && s.charAt(at - 1) == ',') s = s.substring(0, at) + "null&&" + s.substring(at);
+        }
+        java.util.regex.Matcher v = java.util.regex.Pattern.compile(
+                ",([\\w$]+)=([\\w$]+)!==null&&!\\2\\.lunarPlus\\.isLunarPlus,").matcher(s);
+        if (v.find()) {
+            java.util.regex.Matcher r = java.util.regex.Pattern.compile(
+                    "return ([\\w$]+)\\.jsxs\\(([\\w$]+),\\{className:\"nametagTour3\"").matcher(s);
+            if (r.find(v.end()) && r.start() - v.end() < 3000)
+                s = s.substring(0, r.start()) + "return " + v.group(1) + "?null:" + s.substring(r.start() + 7);
+        }
+        return s;
     }
 
     /**

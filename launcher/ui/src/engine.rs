@@ -16,6 +16,10 @@ pub enum JobKind {
     SignIn,
     SwitchAccount,
     RemoveAccount,
+    /// Asks GitHub for the latest Solar Tweaks Reborn release.
+    SolarUpdate,
+    /// Downloads that release's installer and starts it.
+    SolarInstall,
     /// Local background work (PowerShell), not a solar-cli command.
     Verify,
     /// Local logo/script work (PowerShell), not a solar-cli command.
@@ -99,6 +103,8 @@ impl Engine {
             JobKind::SignIn => "ui-signin",
             JobKind::SwitchAccount => "ui-switch",
             JobKind::RemoveAccount => "ui-remove",
+            JobKind::SolarUpdate => "ui-solar-update",
+            JobKind::SolarInstall => "ui-solar-install",
             JobKind::Verify | JobKind::Customize => return Err("local job".into()),
         };
         let mut c = Command::new(&self.cli);

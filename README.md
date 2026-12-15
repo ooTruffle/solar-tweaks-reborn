@@ -9,7 +9,11 @@ Engine, ported to modern Lunar) plus a standalone launcher.
 - Clientmetics capes next to your Lunar cloaks in the locker.
 - Solar Tweaks players are tagged through the ClientTag server: the Solar logo on their nametag and
   in the tab list, Lunar's logo for everyone else.
-- No crash reports or analytics sent to Lunar; no blog posts, promotions or store badges.
+- No crash reports or analytics sent to Lunar; no blog posts, promotions or store badges, and no
+  Shop button or Lunar+ prompt in the wardrobe.
+- The launcher is for Minecraft 1.8 only, lets you pick its accent colour, and checks GitHub for a
+  new release each time it opens (Settings → Updates, or the banner on the home page, updates in
+  one click).
 
 It is cosmetic and QoL only: no gameplay advantages. Not affiliated with Lunar Client, Mojang or Microsoft.
 
@@ -25,7 +29,8 @@ It is cosmetic and QoL only: no gameplay advantages. Not affiliated with Lunar C
 <img src="docs/installer.png" alt="The installer" width="450">
 
 Uninstall from Windows' *Installed apps*. Your Lunar install and accounts are not touched.
-Installing a newer version over an older one keeps your `config.json` and launcher settings.
+Installing a newer version over an older one keeps your `config.json` and launcher settings. From
+1.1.0 on, the launcher offers new releases itself.
 
 ### Using the Lunar launcher instead
 

@@ -69,7 +69,7 @@ static partial class Installer
                 Install(dir ?? DefaultDir, shortcuts, shortcuts, null);
                 return 0;
             }
-            Application.Run(new SetupForm());
+            Application.Run(new SetupForm(dir));
             return 0;
         }
         catch (Exception e)

@@ -31,6 +31,8 @@ namespace SolarLauncher
         /// </summary>
         public static Prepared Prepare(LauncherSettings s, PrepareOptions o, Func<FileReport, bool, UpdateChoice> askUpdate, Action<string> log)
         {
+            // Solar Tweaks Reborn (and the Solar Engine in it) is for Minecraft 1.8 only.
+            GameLauncher.RequireSupportedVersion(s);
             Prepared p = new Prepared();
             Lunar.LauncherVersion = s.EffectiveLauncherVersion;
             p.InstallationId = Lunar.InstallationId();

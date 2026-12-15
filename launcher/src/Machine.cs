@@ -163,6 +163,8 @@ namespace SolarLauncher
                     case "ui-signin": return SignIn();
                     case "ui-switch": return SwitchAccount(a);
                     case "ui-remove": return RemoveAccount(a);
+                    case "ui-solar-update": return SolarUpdate.Check();
+                    case "ui-solar-install": return SolarUpdate.Install(a);
                 }
                 Emit("ERROR", "unknown command " + cmd);
                 return 1;

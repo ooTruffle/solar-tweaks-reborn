@@ -46,8 +46,16 @@ namespace SolarLauncher
 
     public static class GameLauncher
     {
+        /// <summary>Solar Tweaks Reborn (and the Solar Engine in it) is for Minecraft 1.8 only.</summary>
+        public static void RequireSupportedVersion(LauncherSettings s)
+        {
+            if (!(s.Version == "1.8" || s.Version.StartsWith("1.8.")))
+                throw new InvalidOperationException("Solar Tweaks Reborn only launches Minecraft 1.8 (the version is set to " + s.Version + "). Pick 1.8.9 in the launcher.");
+        }
+
         public static LaunchPlan Build(LauncherSettings s, LaunchManifest m, Account acc, string installationId, int ipcPort)
         {
+            RequireSupportedVersion(s);
             LaunchPlan p = new LaunchPlan();
             p.LaunchId = Guid.NewGuid().ToString();
             string multiver = Lunar.Multiver;

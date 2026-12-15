@@ -18,9 +18,12 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 use theme::*;
 
-const VERSIONS: &[&str] = &[
-    "1.8.9", "1.7.10", "1.12.2", "1.16.5", "1.17.1", "1.18.2", "1.19.2", "1.19.4", "1.20.1", "1.20.4", "1.21", "1.21.1", "1.21.4",
-];
+/// Solar Tweaks Reborn (and its engine) is for Minecraft 1.8 only.
+const VERSIONS: &[&str] = &["1.8.9"];
+
+fn is_supported_version(v: &str) -> bool {
+    v == "1.8" || v.starts_with("1.8.")
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tab {
@@ -104,6 +107,11 @@ struct App {
     accent_saved_enabled: bool,
     accent_saved_color: [u8; 3],
     accent_issue: Option<String>,
+    /// The last answer from the GitHub release check (installed, latest, newer, page, asset, notes).
+    solar_update: Option<Value>,
+    /// Set when the user (not the startup check) asked, so "up to date" gets a toast.
+    solar_update_manual: bool,
+    solar_update_progress: Option<u32>,
 }
 
 impl App {
@@ -160,6 +168,9 @@ impl App {
             accent_saved_enabled: true,
             accent_saved_color: [255, 162, 43],
             accent_issue: None,
+            solar_update: None,
+            solar_update_manual: false,
+            solar_update_progress: None,
         };
         if !app.engine.available() {
             app.error = Some(format!(
@@ -169,6 +180,7 @@ impl App {
         } else {
             app.run(JobKind::Status, &cc.egui_ctx);
             app.run(JobKind::Schema, &cc.egui_ctx);
+            app.run(JobKind::SolarUpdate, &cc.egui_ctx);
         }
         app
     }
@@ -229,6 +241,15 @@ impl App {
                     if kind == JobKind::SignIn {
                         self.device = None;
                     }
+                    if kind == JobKind::SolarUpdate {
+                        self.solar_update_manual = false;
+                    }
+                    if kind == JobKind::SolarInstall {
+                        self.solar_update_progress = None;
+                        if code.unwrap_or(-1) != 0 {
+                            self.toast(ctx, "The update download failed. See Logs.", BAD);
+                        }
+                    }
                     if kind == JobKind::Verify {
                         self.finish_verify(code);
                     }
@@ -269,13 +290,42 @@ impl App {
             }
             "ERROR" => {
                 self.push_log(BAD, format!("Error: {p}"));
-                self.toast(ctx, &p, BAD);
+                // the quiet startup update check only logs its errors
+                if kind != JobKind::SolarUpdate || self.solar_update_manual {
+                    self.toast(ctx, &p, BAD);
+                }
+            }
+            "SOLARUPDATE" => {
+                if let Ok(v) = serde_json::from_str::<Value>(&p) {
+                    let newer = v.get("newer").and_then(|x| x.as_bool()).unwrap_or(false);
+                    let latest = v.get("latest").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                    if newer {
+                        self.push_log(SOLAR, format!("Solar Tweaks Reborn {latest} is available."));
+                    }
+                    if self.solar_update_manual {
+                        if newer {
+                            self.toast(ctx, &format!("Solar Tweaks Reborn {latest} is available."), OK);
+                        } else if latest.is_empty() {
+                            self.toast(ctx, "No releases found on GitHub.", WARN);
+                        } else {
+                            self.toast(ctx, "Solar Tweaks Reborn is up to date.", OK);
+                        }
+                    }
+                    self.solar_update = Some(v);
+                }
+            }
+            "PROGRESS" => {
+                if kind == JobKind::SolarInstall {
+                    self.solar_update_progress = p.trim().parse().ok();
+                }
             }
             "STATUS" => {
                 if let Ok(v) = serde_json::from_str::<Value>(&p) {
                     if let Some(Value::Object(s)) = v.get("settings") {
                         self.settings = s.clone();
                         self.settings_baseline = s.clone();
+                        let c = s.get("launcherAccent").and_then(|v| v.as_str()).and_then(menu::parse_hex);
+                        set_accent(ctx, c.map(|c| Color32::from_rgb(c[0], c[1], c[2])).unwrap_or(DEFAULT_ACCENT));
                     }
                     self.accounts = v
                         .get("account")
@@ -397,6 +447,11 @@ impl App {
                 if kind == JobKind::RemoveAccount {
                     self.toast(ctx, "Account removed.", OK);
                     self.run(JobKind::Status, ctx);
+                }
+                if kind == JobKind::SolarInstall {
+                    // the installer replaces this program's files, so get out of its way
+                    self.push_log(OK, "The Solar Tweaks Reborn installer is open. Closing the launcher so it can update.".into());
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
             }
             _ => {}
@@ -763,21 +818,62 @@ impl App {
         }
     }
 
+    /// The latest release's version when it is newer than the installed one.
+    fn newer_release(&self) -> Option<String> {
+        let v = self.solar_update.as_ref()?;
+        if !v.get("newer").and_then(|x| x.as_bool()).unwrap_or(false) {
+            return None;
+        }
+        v.get("latest").and_then(|x| x.as_str()).map(|s| s.to_string())
+    }
+
+    /// "Update" (download and run the installer), or the download progress, or the release page.
+    fn update_button(&mut self, ui: &mut egui::Ui) {
+        if let Some(pc) = self.solar_update_progress {
+            ui.label(RichText::new(format!("Downloading… {pc}%")).color(MUTED));
+            return;
+        }
+        if self.jobs.contains_key(&JobKind::SolarInstall) {
+            ui.label(RichText::new("Downloading…").color(MUTED));
+            return;
+        }
+        let asset = self.solar_update.as_ref().and_then(|v| v.get("asset")).and_then(|x| x.as_str()).map(|s| s.to_string());
+        match asset {
+            Some(url) => {
+                let ok = !self.game_running;
+                let b = ui.add_enabled(ok, primary_button("Update"));
+                let b = if ok { b.on_hover_text("Download the installer and update; the launcher closes while it runs") } else { b.on_disabled_hover_text("Close the game first") };
+                if b.clicked() {
+                    let ctx = ui.ctx().clone();
+                    match self.engine.start_with_args(JobKind::SolarInstall, &[url], self.tx.clone(), ctx) {
+                        Ok(j) => {
+                            self.jobs.insert(JobKind::SolarInstall, j);
+                        }
+                        Err(e) => self.push_log(BAD, e),
+                    }
+                }
+            }
+            None => {
+                if let Some(page) = self.solar_update.as_ref().and_then(|v| v.get("page")).and_then(|x| x.as_str()).map(|s| s.to_string()) {
+                    if ui.add(primary_button("Open release")).clicked() {
+                        ui.ctx().open_url(egui::OpenUrl::new_tab(page));
+                    }
+                }
+            }
+        }
+    }
+
     fn version_choices(&self) -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
         for p in &self.profiles {
             if let Some(v) = p.get("version").and_then(|x| x.as_str()) {
-                if !out.iter().any(|x| x == v) {
+                if is_supported_version(v) && !out.iter().any(|x| x == v) {
                     out.push(v.to_string());
                 }
             }
         }
         if out.is_empty() {
             out.extend(VERSIONS.iter().map(|s| s.to_string()));
-        }
-        let cur = self.setting_str("version").unwrap_or_else(|| "1.8.9".into());
-        if !out.iter().any(|x| x == &cur) {
-            out.insert(0, cur);
         }
         out
     }
@@ -1006,8 +1102,8 @@ impl App {
         let mut picked: Option<String> = None;
         ui.scope_builder(egui::UiBuilder::new().max_rect(ver_rect), |ui| {
             ui.with_layout(Layout::top_down(Align::Center), |ui| {
-                let mut v = self.setting_str("version").unwrap_or_else(|| "1.8.9".into());
-                let before = v.clone();
+                let mut v = self.setting_str("version").filter(|v| is_supported_version(v)).unwrap_or_else(|| "1.8.9".into());
+                let before = self.setting_str("version").unwrap_or_default();
                 egui::ComboBox::from_id_salt("version")
                     .selected_text(RichText::new(format!("Minecraft {v}")).font(bold(13.0)))
                     .width(200.0)
@@ -1025,6 +1121,24 @@ impl App {
             self.choose_version(&v);
         }
 
+        // new Solar Tweaks Reborn release on GitHub
+        if let Some(latest) = self.newer_release() {
+            let r = Rect::from_center_size(hero.center_top() + Vec2::new(0.0, 30.0), Vec2::new(460.0, 32.0));
+            ui.scope_builder(egui::UiBuilder::new().max_rect(r), |ui| {
+                egui::Frame::new()
+                    .fill(Color32::from_rgba_unmultiplied(0, 0, 0, 150))
+                    .stroke(egui::Stroke::new(1.0_f32, accent()))
+                    .corner_radius(CornerRadius::same(16))
+                    .inner_margin(egui::Margin::symmetric(12, 4))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(format!("Solar Tweaks Reborn {latest} is out")).color(Color32::WHITE).strong());
+                            self.update_button(ui);
+                        });
+                    });
+            });
+        }
+
         // the big button
         let launch_rect = Rect::from_center_size(hero.center() + Vec2::new(0.0, 12.0), Vec2::new(340.0, 64.0));
         let launching = self.jobs.contains_key(&JobKind::Launch);
@@ -1038,7 +1152,7 @@ impl App {
         let resp = ui.interact(launch_rect, egui::Id::new("launch"), if enabled { Sense::click() } else { Sense::hover() });
         let hover = ctx.animate_bool_responsive(egui::Id::new("launch_hover"), resp.hovered() && enabled);
         let fill = if enabled {
-            lerp_color(ACCENT, ACCENT_HI, hover)
+            lerp_color(accent(), accent_hi(), hover)
         } else if self.game_running {
             Color32::from_rgb(30, 120, 76)
         } else {
@@ -1230,7 +1344,7 @@ impl App {
             let v = p.get("version").and_then(|x| x.as_str()).unwrap_or("");
             let m = p.get("module").and_then(|x| x.as_str()).unwrap_or("");
             let id = p.get("profileId").and_then(|x| x.as_str()).unwrap_or("");
-            if v.is_empty() || id.is_empty() {
+            if v.is_empty() || id.is_empty() || !is_supported_version(v) {
                 continue;
             }
             if !profiles.iter().any(|(a, b, c)| a == v && b == m && c == id) {
@@ -1258,7 +1372,11 @@ impl App {
                 ui.columns(2, |cols| {
                     card(&mut cols[0], "Game", |ui| {
                         if profiles.is_empty() {
-                            text_row(ui, s, "version", "Minecraft version", "e.g. 1.8.9");
+                            ui.label("Minecraft version");
+                            ui.label(RichText::new("1.8.9 (Solar Tweaks Reborn is for 1.8 only)").color(MUTED));
+                            if !s.get("version").and_then(|v| v.as_str()).map(is_supported_version).unwrap_or(false) {
+                                s.insert("version".into(), Value::String("1.8.9".into()));
+                            }
                             text_row(ui, s, "module", "Game module", "lunar / forge / fabric");
                         } else {
                             ui.label("Lunar profile (recent)");
@@ -1533,6 +1651,86 @@ impl App {
                             }
                         });
                     });
+                });
+                ui.add_space(8.0);
+                card(ui, "Updates", |ui| {
+                    let installed = self
+                        .solar_update
+                        .as_ref()
+                        .and_then(|v| v.get("installed"))
+                        .and_then(|x| x.as_str())
+                        .map(|s| s.to_string());
+                    let latest = self.solar_update.as_ref().and_then(|v| v.get("latest")).and_then(|x| x.as_str()).map(|s| s.to_string());
+                    ui.label(
+                        RichText::new(
+                            "Checks GitHub for a new Solar Tweaks Reborn release (engine, launcher and menu files ship together) each time the launcher opens.",
+                        )
+                        .size(12.5)
+                        .color(MUTED),
+                    );
+                    ui.label(format!(
+                        "Installed: {}    Latest: {}",
+                        installed.as_deref().unwrap_or("not installed by the installer"),
+                        latest.as_deref().unwrap_or(if self.jobs.contains_key(&JobKind::SolarUpdate) { "checking…" } else { "unknown" })
+                    ));
+                    ui.horizontal(|ui| {
+                        let checking = self.jobs.contains_key(&JobKind::SolarUpdate);
+                        if ui.add_enabled(!checking, ghost_button("Check now")).clicked() {
+                            self.solar_update_manual = true;
+                            self.run(JobKind::SolarUpdate, ui.ctx());
+                        }
+                        if self.newer_release().is_some() {
+                            self.update_button(ui);
+                        }
+                        if let Some(page) = self.solar_update.as_ref().and_then(|v| v.get("page")).and_then(|x| x.as_str()) {
+                            if ui.add(ghost_button("Release notes")).clicked() {
+                                ui.ctx().open_url(egui::OpenUrl::new_tab(page));
+                            }
+                        }
+                    });
+                });
+                ui.add_space(8.0);
+                card(ui, "Launcher accent", |ui| {
+                    ui.label(
+                        RichText::new("The colour of the Play button, toggles, tabs and highlights in this window. Saved with the other options.")
+                            .size(12.5)
+                            .color(MUTED),
+                    );
+                    ui.add_space(4.0);
+                    let now = accent();
+                    let mut pick = [now.r(), now.g(), now.b()];
+                    let mut chosen: Option<Option<[u8; 3]>> = None;
+                    ui.horizontal(|ui| {
+                        if ui.color_edit_button_srgb(&mut pick).changed() {
+                            chosen = Some(Some(pick));
+                        }
+                        ui.label(RichText::new(format!("#{:02x}{:02x}{:02x}", pick[0], pick[1], pick[2])).monospace());
+                    });
+                    ui.horizontal(|ui| {
+                        let menu = if self.accent_loaded && self.accent_saved_enabled { Some(self.accent_saved_color) } else { None };
+                        if ui
+                            .add_enabled(menu.is_some(), ghost_button("Match the menu accent"))
+                            .on_disabled_hover_text("menu.js uses Lunar's blue")
+                            .clicked()
+                        {
+                            chosen = Some(menu);
+                        }
+                        if ui.add_enabled(now != DEFAULT_ACCENT, ghost_button("Default blue")).clicked() {
+                            chosen = Some(None);
+                        }
+                    });
+                    if let Some(c) = chosen {
+                        match c {
+                            Some(c) => {
+                                self.settings.insert("launcherAccent".into(), Value::String(format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2])));
+                                set_accent(ui.ctx(), Color32::from_rgb(c[0], c[1], c[2]));
+                            }
+                            None => {
+                                self.settings.insert("launcherAccent".into(), Value::Null);
+                                set_accent(ui.ctx(), DEFAULT_ACCENT);
+                            }
+                        }
+                    }
                 });
                 ui.add_space(8.0);
                 card(ui, "Menu accent", |ui| {
@@ -1853,7 +2051,7 @@ impl App {
                 ui.add_space(8.0);
                 ui.label(format!("Open {uri} and enter this code:"));
                 ui.add_space(6.0);
-                ui.label(RichText::new(&code).font(bold(30.0)).color(ACCENT_HI));
+                ui.label(RichText::new(&code).font(bold(30.0)).color(accent_hi()));
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
                     if ui.add(primary_button("Copy code & open page")).clicked() {

@@ -257,7 +257,7 @@ static partial class Installer
         [DllImport("dwmapi.dll")]
         static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
 
-        public SetupForm()
+        public SetupForm(string dir)
         {
             Text = AppName + " setup";
             FormBorderStyle = FormBorderStyle.None;
@@ -274,7 +274,7 @@ static partial class Installer
             // Options page.
             Page(options);
             Label where = Caption("INSTALL LOCATION", HeaderH + 18);
-            folder.Text = DefaultDir;
+            folder.Text = string.IsNullOrEmpty(dir) ? DefaultDir : dir;
             folder.SetBounds(Pad, HeaderH + 40, W - 2 * Pad, 40);
             folder.Change.Click += delegate { Browse(); };
             startMenu.Text = "Start menu shortcut";

@@ -109,7 +109,8 @@ public final class ClientmeticsCapes {
             }
             return location;
         } catch (Throwable t) {
-            once("render", t);
+            Throwable cause = t instanceof java.lang.reflect.InvocationTargetException && t.getCause() != null ? t.getCause() : t;
+            once("render " + cause.getClass().getSimpleName() + " " + cause.getMessage(), t);
             return null;
         }
     }
@@ -260,61 +261,127 @@ public final class ClientmeticsCapes {
 
     /** The game's classes, reached through the class loader that loaded the player. */
     private static final class Mc {
-        private static final Map<String, Method> methods = new ConcurrentHashMap<>();
+        // Lunar renames Minecraft's methods at runtime (class names stay readable), so each method
+        // is found by its signature, preferring the readable name, Lunar's bridge$ name or the SRG
+        // name when one exists. Results are cached per class.
+        private static final Map<String, Method> cache = new ConcurrentHashMap<>();
 
         static Class<?> cls(String name) throws ClassNotFoundException {
             return Class.forName(name, true, game);
         }
 
-        static Method method(Class<?> owner, String name, Class<?>... args) throws NoSuchMethodException {
-            String key = owner.getName() + "#" + name + "/" + args.length;
-            Method m = methods.get(key);
-            if (m == null) {
-                m = owner.getMethod(name, args);
-                methods.put(key, m);
+        interface Test {
+            boolean ok(Method m);
+        }
+
+        /** A public method of owner (or its supers): the first of names, else the only one passing test. */
+        static Method find(Class<?> owner, String key, String[] names, Test test) throws NoSuchMethodException {
+            String k = owner.getName() + "#" + key;
+            Method hit = cache.get(k);
+            if (hit != null) return hit;
+            Method[] all = owner.getMethods();
+            for (String n : names) {
+                for (Method m : all) if (m.getName().equals(n) && test.ok(m)) { hit = m; break; }
+                if (hit != null) break;
             }
-            return m;
+            if (hit == null) {
+                for (Method m : all) {
+                    if (!test.ok(m)) continue;
+                    if (hit != null) throw new NoSuchMethodException(owner.getName() + ": more than one " + key + " (" + hit.getName() + ", " + m.getName() + ")");
+                    hit = m;
+                }
+                if (hit != null) log("found " + key + " by signature: " + hit.getDeclaringClass().getName() + "." + hit.getName());
+            }
+            if (hit == null) throw new NoSuchMethodException(owner.getName() + ": no " + key);
+            hit.setAccessible(true);
+            cache.put(k, hit);
+            return hit;
+        }
+
+        static boolean noArgs(Method m) {
+            return m.getParameterTypes().length == 0;
+        }
+
+        static boolean returns(Method m, Class<?> type) {
+            return noArgs(m) && m.getReturnType() == type && !java.lang.reflect.Modifier.isStatic(m.getModifiers());
         }
 
         static Object getUniqueID(Object entity) throws Exception {
-            return method(entity.getClass(), "getUniqueID").invoke(entity);
+            Class<?> c = entity.getClass();
+            try {
+                return find(c, "uuid", new String[]{"getUniqueID", "bridge$getUniqueID", "func_110124_au"},
+                        m -> returns(m, UUID.class) && (m.getName().equals("getUniqueID") || m.getName().equals("bridge$getUniqueID") || m.getName().equals("func_110124_au")))
+                        .invoke(entity);
+            } catch (NoSuchMethodException e) {
+                // the game profile's id is the player's UUID
+                Class<?> gp = cls("com.mojang.authlib.GameProfile");
+                Object profile = find(c, "profile", new String[]{"getGameProfile", "bridge$getGameProfile", "func_146103_bH"},
+                        m -> returns(m, gp)).invoke(entity);
+                return profile == null ? null : gp.getMethod("getId").invoke(profile);
+            }
         }
 
         static Object minecraft() throws Exception {
-            return method(cls("net.minecraft.client.Minecraft"), "getMinecraft").invoke(null);
+            Class<?> mc = cls("net.minecraft.client.Minecraft");
+            return find(mc, "instance", new String[]{"getMinecraft", "func_71410_x"},
+                    m -> noArgs(m) && java.lang.reflect.Modifier.isStatic(m.getModifiers()) && m.getReturnType() == mc).invoke(null);
         }
 
         /** Mojang session join for the signed-in account. Returns {name, uuid}. */
         static Object[] joinServer(String serverId) throws Exception {
             Object mc = minecraft();
-            Object session = method(mc.getClass(), "getSession").invoke(mc);
-            Object service = method(mc.getClass(), "getSessionService").invoke(mc);
-            Object profile = method(session.getClass(), "getProfile").invoke(session);
+            Class<?> sessionClass = cls("net.minecraft.util.Session");
+            Class<?> serviceClass = cls("com.mojang.authlib.minecraft.MinecraftSessionService");
             Class<?> gameProfile = cls("com.mojang.authlib.GameProfile");
-            Method join = method(cls("com.mojang.authlib.minecraft.MinecraftSessionService"),
-                    "joinServer", gameProfile, String.class, String.class);
+            Object session = find(mc.getClass(), "session", new String[]{"getSession", "func_110432_I"}, m -> returns(m, sessionClass)).invoke(mc);
+            Object service = find(mc.getClass(), "sessionService", new String[]{"getSessionService", "func_152347_ac"}, m -> returns(m, serviceClass)).invoke(mc);
+            Object profile = find(sessionClass, "profile", new String[]{"getProfile", "func_148256_e"}, m -> returns(m, gameProfile)).invoke(session);
+            String token = token(sessionClass, session);
             // The token goes straight from the game's session object to Mojang's own session
             // service, as when joining a server; it is not kept or logged here.
-            join.invoke(service, profile, method(session.getClass(), "getToken").invoke(session), serverId);
-            Object name = method(gameProfile, "getName").invoke(profile);
-            Object id = method(gameProfile, "getId").invoke(profile);
-            return new Object[]{name, id};
+            serviceClass.getMethod("joinServer", gameProfile, String.class, String.class).invoke(service, profile, token, serverId);
+            return new Object[]{gameProfile.getMethod("getName").invoke(profile), gameProfile.getMethod("getId").invoke(profile)};
+        }
+
+        private static String token(Class<?> sessionClass, Object session) throws Exception {
+            for (String n : new String[]{"getToken", "bridge$getToken", "func_148254_d"}) {
+                try {
+                    Method m = sessionClass.getMethod(n);
+                    if (m.getReturnType() == String.class) return (String) m.invoke(session);
+                } catch (NoSuchMethodException ignored) {
+                    // next
+                }
+            }
+            // Renamed: the session id string is "token:<token>:<uuid>".
+            for (Method m : sessionClass.getMethods()) {
+                if (!returns(m, String.class)) continue;
+                Object v = m.invoke(session);
+                if (v instanceof String && ((String) v).startsWith("token:")) {
+                    String[] parts = ((String) v).split(":");
+                    if (parts.length >= 3) return parts[1];
+                }
+            }
+            throw new NoSuchMethodException("session token getter");
         }
 
         /** A DynamicTexture with these pixels, registered under domain:path. Render thread only. */
         static Object upload(String domain, String path, int w, int h, int[] argb) throws Exception {
             Class<?> rlClass = cls("net.minecraft.util.ResourceLocation");
-            Object location = rlClass.getConstructor(String.class, String.class).newInstance(domain, path);
             Class<?> dtClass = cls("net.minecraft.client.renderer.texture.DynamicTexture");
-            Constructor<?> ctor = dtClass.getConstructor(int.class, int.class);
-            Object texture = ctor.newInstance(w, h);
-            int[] data = (int[]) method(dtClass, "getTextureData").invoke(texture);
+            Class<?> itoClass = cls("net.minecraft.client.renderer.texture.ITextureObject");
+            Class<?> tmClass = cls("net.minecraft.client.renderer.texture.TextureManager");
+            Object location = rlClass.getConstructor(String.class, String.class).newInstance(domain, path);
+            Object texture = dtClass.getConstructor(int.class, int.class).newInstance(w, h);
+            int[] data = (int[]) find(dtClass, "data", new String[]{"getTextureData", "func_110565_c"}, m -> returns(m, int[].class)).invoke(texture);
             System.arraycopy(argb, 0, data, 0, Math.min(argb.length, data.length));
-            method(dtClass, "updateDynamicTexture").invoke(texture);
+            find(dtClass, "update", new String[]{"updateDynamicTexture", "func_110564_a"},
+                    m -> noArgs(m) && m.getReturnType() == void.class && m.getDeclaringClass() == dtClass
+                            && !java.lang.reflect.Modifier.isStatic(m.getModifiers())).invoke(texture);
             Object mc = minecraft();
-            Object manager = method(mc.getClass(), "getTextureManager").invoke(mc);
-            method(manager.getClass(), "loadTexture", rlClass,
-                    cls("net.minecraft.client.renderer.texture.ITextureObject")).invoke(manager, location, texture);
+            Object manager = find(mc.getClass(), "textureManager", new String[]{"getTextureManager", "func_110434_K"}, m -> returns(m, tmClass)).invoke(mc);
+            find(tmClass, "loadTexture", new String[]{"loadTexture", "func_110579_a"},
+                    m -> m.getReturnType() == boolean.class && m.getParameterTypes().length == 2
+                            && m.getParameterTypes()[0] == rlClass && m.getParameterTypes()[1] == itoClass).invoke(manager, location, texture);
             return location;
         }
     }

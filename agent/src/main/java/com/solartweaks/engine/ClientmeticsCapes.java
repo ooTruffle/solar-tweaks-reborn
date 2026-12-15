@@ -491,7 +491,7 @@ public final class ClientmeticsCapes {
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private static String serverId() {
-        String letters = "abcdefghijklmnopqrstuvwxyz0123456789";
+        String letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"; // the server accepts letters only
         StringBuilder sb = new StringBuilder(32);
         for (int i = 0; i < 32; i++) sb.append(letters.charAt(RANDOM.nextInt(letters.length())));
         return sb.toString();

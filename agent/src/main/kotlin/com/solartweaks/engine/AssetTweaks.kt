@@ -137,6 +137,35 @@ val assetTweaks: List<Tweak> = listOf(
         }
     ),
 
+    // The page engine asks doesResourceExist(path) before onRequest(path), so files that exist
+    // only in overrides/assets (not in Lunar's bundle) must be reported as existing too.
+    Tweak(
+        id = "assetOverridesUiExists",
+        needle = "com/moonsworth/webosr/handler/FileSystem",
+        enabled = { it.modules.assetOverrides.isEnabled },
+        // only where onRequest is hooked too (assetOverridesUi), so a reported file can be served
+        matchClass = { c ->
+            c.isWebFileSystem() && c.instanceMethod("doesResourceExist", "(L$STR;)Z") != null &&
+                    c.onRequest()?.let { payloadBuilder(c, it) } != null
+        },
+        matchMethod = { c, m -> m === c.instanceMethod("doesResourceExist", "(L$STR;)Z") },
+        apply = { c, m, cfg ->
+            HookTemplate.installInto(c)
+            val skip = LabelNode()
+            m.prepend(InsnList().apply {
+                add(LdcInsnNode(cfg.overridesDir()))
+                add(VarInsnNode(ALOAD, 1))
+                add(MethodInsnNode(INVOKESTATIC, c.name, "solar\$file", "(L$STR;L$STR;)Ljava/io/File;", false))
+                add(JumpInsnNode(IFNULL, skip))
+                add(InsnNode(ICONST_1))
+                add(InsnNode(IRETURN))
+                add(skip)
+                add(FrameNode(F_FULL, 2, arrayOf(c.name, STR), 0, arrayOf()))
+            })
+            "menu UI reports files in ${cfg.overridesDir()}/assets/... as existing"
+        }
+    ),
+
     // ------------------------------------------------ menu.css / menu.js injection
     Tweak(
         id = "menuCss",

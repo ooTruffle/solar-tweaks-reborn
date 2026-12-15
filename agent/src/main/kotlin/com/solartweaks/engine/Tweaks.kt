@@ -21,7 +21,9 @@ class Tweak(
     val matchClass: (ClassNode) -> Boolean,
     val matchMethod: (ClassNode, MethodNode) -> Boolean,
     /** Returns a short description of what was changed, or null if nothing could be changed. */
-    val apply: (ClassNode, MethodNode, Configuration) -> String?
+    val apply: (ClassNode, MethodNode, Configuration) -> String?,
+    /** Optional cheaper pre-filter on the class's internal name, checked before any scanning. */
+    val classFilter: ((String) -> Boolean)? = null
 ) {
     val needleBytes: ByteArray = needle.toByteArray(Charsets.UTF_8)
 }

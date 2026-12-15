@@ -209,6 +209,7 @@ val assetTweaks: List<Tweak> = listOf(
     Tweak(
         id = "mainMenu",
         needle = "provide",
+        classFilter = { it.startsWith("com/moonsworth/lunar/client/ui/osr/") },
         enabled = { it.modules.mainMenu.isEnabled && menuFilterKeys(it).isNotEmpty() },
         matchClass = { c ->
             c.instanceMethod("provide", "()Lcom/google/gson/JsonElement;") != null &&

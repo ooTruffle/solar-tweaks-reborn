@@ -25,11 +25,53 @@ class TransformResult(val bytes: ByteArray, val applied: List<Applied>, val node
 class Engine(private val config: Configuration, tweaks: List<Tweak> = allTweaks) {
     private val active = tweaks.filter { it.enabled(config) }
 
+    /**
+     * Needles indexed by their first two bytes: one pass over a class finds every tweak whose
+     * needle it contains (rather than one full scan per tweak, which cost seconds at startup).
+     */
+    private val byBigram: Array<IntArray?> = arrayOfNulls<IntArray>(65536).also { table ->
+        active.forEachIndexed { i, t ->
+            require(t.needleBytes.size >= 2) { "needle of ${t.id} is too short" }
+            val key = (t.needleBytes[0].toInt() and 0xff shl 8) or (t.needleBytes[1].toInt() and 0xff)
+            table[key] = (table[key] ?: IntArray(0)) + i
+        }
+    }
+
+    private fun candidates(className: String, buffer: ByteArray): List<Tweak> {
+        val found = BooleanArray(active.size)
+        var left = active.count { t -> t.classFilter?.invoke(className) != false }
+        if (left == 0) return emptyList()
+        active.forEachIndexed { i, t -> if (t.classFilter?.invoke(className) == false) found[i] = true } // skip these
+        val skipped = found.copyOf()
+        val table = byBigram
+        val end = buffer.size - 1
+        var p = 0
+        while (p < end) {
+            val list = table[(buffer[p].toInt() and 0xff shl 8) or (buffer[p + 1].toInt() and 0xff)]
+            if (list != null) {
+                for (i in list) {
+                    if (found[i]) continue
+                    val n = active[i].needleBytes
+                    if (p + n.size > buffer.size) continue
+                    var j = 2
+                    while (j < n.size && buffer[p + j] == n[j]) j++
+                    if (j == n.size) {
+                        found[i] = true
+                        if (--left == 0) break
+                    }
+                }
+                if (left == 0) break
+            }
+            p++
+        }
+        return active.filterIndexed { i, _ -> found[i] && !skipped[i] }
+    }
+
     fun transform(className: String?, buffer: ByteArray): TransformResult? {
         if (className == null || active.isEmpty()) return null
         if (targetPrefixes.none { className.startsWith(it) } && className !in targetClasses) return null
 
-        val candidates = active.filter { indexOf(buffer, it.needleBytes) >= 0 }
+        val candidates = candidates(className, buffer)
         if (candidates.isEmpty()) return null
 
         val node = ClassNode()

@@ -22,6 +22,9 @@ object AgentMain {
         val config = loadConfig(configFile)
         println("[SolarEngine] Configuration: $config")
 
+        if (config.modules.assetOverrides.isEnabled) {
+            LunarLogoSwap.overrides = config.modules.assetOverrides.directory
+        }
         if (config.modules.clientTags.isEnabled) {
             ClientTags.configure(config.modules.clientTags.server, version)
         }

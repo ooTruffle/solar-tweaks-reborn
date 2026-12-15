@@ -175,7 +175,10 @@ val allTweaks: List<Tweak> = listOf(
         matchMethod = { _, m -> m.desc == "(Lcom/lunarclient/gameipc/promotion/v1/PendingPromotionUpdatePush;)V" },
         apply = { _, m, _ -> m.stubVoid(); "pending-promotion push handler -> no-op" }
     ),
-) + assetTweaks + privacyTweaks + clientTagTweaks + lunarLogoTweaks
+) + assetTweaks + privacyTweaks + lunarLogoTweaks
+// clientTagTweaks (a Solar icon drawn as a font glyph before names) is left out: drawing a texture
+// from inside FontRenderer could crash the tab list, and lunarLogoTweaks shows Solar Tweaks
+// players by their Lunar logo instead.
 
 private fun profileCapSites(m: MethodNode): List<IntInsnNode> =
     m.instructions.filterIsInstance<IntInsnNode>().filter { insn ->

@@ -118,6 +118,16 @@ final class SolarHooks {
         }
         try {
             String s = new String(b, "UTF-8");
+            if (s.indexOf("MultiplayerNavigationView") >= 0) {
+                // The "Your Servers / Discover" bar over the multiplayer screen: render nothing.
+                java.util.regex.Matcher nav = java.util.regex.Pattern.compile(
+                        "=\\(\\)=>\\{(?=const [\\w$]+=[\\w$]+\\(\\),[\\w$]+=[\\w$]+\\([\\w$]+=>[\\w$]+\\.assetsclient\\.serverDiscovery\\.announcement\\))").matcher(s);
+                if (nav.find()) {
+                    s = s.substring(0, nav.end()) + "return null;" + s.substring(nav.end());
+                    return new ByteArrayInputStream(s.getBytes("UTF-8"));
+                }
+                return new ByteArrayInputStream(b);
+            }
             if (s.indexOf("hasScrollbarCompensation") < 0) return new ByteArrayInputStream(b);
             java.util.regex.Matcher c = java.util.regex.Pattern.compile(
                     "\\[\"\\(\",([\\w$]+)\\.itemCount,\"\\)\"\\]").matcher(s);
@@ -272,6 +282,7 @@ final class SolarHooks {
     static java.lang.reflect.Method solar$llLabel;
     static java.lang.reflect.Method solar$llLogo;
     static java.lang.reflect.Method solar$llTint;
+    static java.lang.reflect.Method solar$llPlayer;
     static boolean solar$llOff;
 
     static void solar$llFind() throws Exception {
@@ -279,7 +290,19 @@ final class SolarHooks {
         Class<?> c = Class.forName("com.solartweaks.engine.LunarLogoSwap", true, ClassLoader.getSystemClassLoader());
         solar$llLabel = c.getMethod("label", Object.class);
         solar$llLogo = c.getMethod("logo", Object.class);
+        solar$llPlayer = c.getMethod("player", Object.class);
         solar$llTint = c.getMethod("tint", int.class);
+    }
+
+    /** Tab-list logo hook: the player (UUID) whose logo is drawn next. */
+    static void solar$tagTabPlayer(Object uuid) {
+        if (solar$llOff) return;
+        try {
+            solar$llFind();
+            solar$llPlayer.invoke(null, uuid);
+        } catch (Throwable t) {
+            solar$llOff = true;
+        }
     }
 
     /** Nametag label hook: the entity whose label (and Lunar logo) is drawn next. */

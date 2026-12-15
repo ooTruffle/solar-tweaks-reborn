@@ -253,11 +253,15 @@ public final class ClientmeticsCapes {
         long now = System.currentTimeMillis();
         if (token != null && now < tokenExpires - 60_000) return true;
         if (now < loginBlockedUntil) return false;
-        loginBlockedUntil = now + 60_000; // at most one login attempt a minute
+        loginBlockedUntil = now + 15_000; // after a failure, try again in 15 s
         String serverId = serverId();
-        Object[] profile = Mc.joinServer(serverId); // {name, uuid}, via the game's session service
-        String body = "{\"name\":" + Json.quote((String) profile[0]) + ",\"serverId\":" + Json.quote(serverId) + "}";
-        Http r = post("/v1/login", body, null);
+        Object[] profile;
+        Http r;
+        synchronized (SessionJoins.LOCK) { // one join at a time, until the server has checked it
+            profile = Mc.joinServer(serverId); // {name, uuid}, via the game's session service
+            String body = "{\"name\":" + Json.quote((String) profile[0]) + ",\"serverId\":" + Json.quote(serverId) + "}";
+            r = post("/v1/login", body, null);
+        }
         if (r.status != 200) throw new IOException("login answered " + r.status);
         Object json = Json.parse(r.text());
         if (!(json instanceof Map)) throw new IOException("bad login answer");

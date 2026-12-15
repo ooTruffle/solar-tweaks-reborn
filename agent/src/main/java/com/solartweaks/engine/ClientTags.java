@@ -39,7 +39,8 @@ public final class ClientTags {
     private static final int SYNC_INTERVAL_MS = 30_000;
     private static final int MIN_SYNC_GAP_MS = 5_000;
     private static final long SEEN_TTL_MS = 60_000;
-    private static final long IDLE_LEAVE_MS = 60_000;
+    /** Leave the server's presence after this long without drawing any player (in a menu). */
+    private static final long IDLE_LEAVE_MS = 5 * 60_000;
     private static final int MAX_LOOKUP = 512;
     private static final int MAX_SEEN = 2048;
     private static final int MAX_BYTES = 1 << 20;
@@ -131,6 +132,13 @@ public final class ClientTags {
         if (uuid == null) return null;
         note(uuid);
         return tags.contains(uuid) ? uuid : null;
+    }
+
+    /** Whether the ClientTag server says this player runs Solar Tweaks. Counts them as on screen. */
+    static boolean solar(UUID uuid) {
+        if (!enabled || uuid == null) return false;
+        note(uuid);
+        return tags.contains(uuid);
     }
 
     /** Prefixes a Lunar display component, or returns it unchanged. */
@@ -383,12 +391,16 @@ public final class ClientTags {
         if (now < loginBlockedUntil) return false;
         ClassLoader g = game;
         if (g == null) return false;
-        loginBlockedUntil = now + 60_000L; // at most one login attempt a minute
+        loginBlockedUntil = now + 15_000L; // after a failure, try again in 15 s
         String serverId = serverId();
-        Object[] profile = Mc.joinServer(serverId, g); // {name, uuid}, via the game's session service
-        String body = "{\"name\":" + ClientmeticsCapes.Json.quote((String) profile[0])
-                + ",\"serverId\":" + ClientmeticsCapes.Json.quote(serverId) + "}";
-        Http r = post("/v1/login", body, null);
+        Object[] profile;
+        Http r;
+        synchronized (SessionJoins.LOCK) { // one join at a time, until the server has checked it
+            profile = Mc.joinServer(serverId, g); // {name, uuid}, via the game's session service
+            String body = "{\"name\":" + ClientmeticsCapes.Json.quote((String) profile[0])
+                    + ",\"serverId\":" + ClientmeticsCapes.Json.quote(serverId) + "}";
+            r = post("/v1/login", body, null);
+        }
         if (r.status != 200) throw new IOException("login answered " + r.status);
         Object json = ClientmeticsCapes.Json.parse(r.text());
         if (!(json instanceof Map)) throw new IOException("bad login answer");

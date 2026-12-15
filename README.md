@@ -12,7 +12,7 @@ Engine, ported to modern Lunar) plus a standalone launcher.
 - No crash reports or analytics sent to Lunar; no blog posts, promotions or store badges, and no
   Shop button or Lunar+ prompt in the wardrobe.
 - The launcher is for Minecraft 1.8 only, lets you pick its accent colour, and checks GitHub for a
-  new release each time it opens (Settings → Updates, or the banner on the home page, updates in
+  new release each time it opens (Settings → Launcher → Updates, or the banner on the home page, updates in
   one click).
 
 It is cosmetic and QoL only: no gameplay advantages. Not affiliated with Lunar Client, Mojang or Microsoft.

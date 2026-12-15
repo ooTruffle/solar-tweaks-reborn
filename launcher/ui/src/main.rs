@@ -26,6 +26,12 @@ fn is_supported_version(v: &str) -> bool {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+enum SettingsSection {
+    Lunar,
+    Launcher,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Tab {
     Home,
     Solar,
@@ -112,6 +118,7 @@ struct App {
     /// Set when the user (not the startup check) asked, so "up to date" gets a toast.
     solar_update_manual: bool,
     solar_update_progress: Option<u32>,
+    settings_section: SettingsSection,
 }
 
 impl App {
@@ -171,6 +178,7 @@ impl App {
             solar_update: None,
             solar_update_manual: false,
             solar_update_progress: None,
+            settings_section: SettingsSection::Lunar,
         };
         if !app.engine.available() {
             app.error = Some(format!(
@@ -1367,7 +1375,19 @@ impl App {
                         }
                     });
                 });
-                ui.add_space(8.0);
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    for (sec, label) in [(SettingsSection::Lunar, "Lunar"), (SettingsSection::Launcher, "Launcher")] {
+                        if nav_tab(ui, label, self.settings_section == sec).clicked() {
+                            self.settings_section = sec;
+                        }
+                    }
+                });
+                ui.add_space(10.0);
+                if self.settings_section == SettingsSection::Launcher {
+                    self.launcher_settings(ui);
+                    return;
+                }
                 let s = &mut self.settings;
                 ui.columns(2, |cols| {
                     card(&mut cols[0], "Game", |ui| {
@@ -1517,6 +1537,89 @@ impl App {
         }
     }
 
+    /// Settings → Launcher: options for this window rather than for the game.
+    fn launcher_settings(&mut self, ui: &mut egui::Ui) {
+        card(ui, "Updates", |ui| {
+            let installed = self
+                .solar_update
+                .as_ref()
+                .and_then(|v| v.get("installed"))
+                .and_then(|x| x.as_str())
+                .map(|s| s.to_string());
+            let latest = self.solar_update.as_ref().and_then(|v| v.get("latest")).and_then(|x| x.as_str()).map(|s| s.to_string());
+            ui.label(
+                RichText::new(
+                    "Checks GitHub for a new Solar Tweaks Reborn release (engine, launcher and menu files ship together) each time the launcher opens.",
+                )
+                .size(12.5)
+                .color(MUTED),
+            );
+            ui.label(format!(
+                "Installed: {}    Latest: {}",
+                installed.as_deref().unwrap_or("not installed by the installer"),
+                latest.as_deref().unwrap_or(if self.jobs.contains_key(&JobKind::SolarUpdate) { "checking…" } else { "unknown" })
+            ));
+            ui.horizontal(|ui| {
+                let checking = self.jobs.contains_key(&JobKind::SolarUpdate);
+                if ui.add_enabled(!checking, ghost_button("Check now")).clicked() {
+                    self.solar_update_manual = true;
+                    self.run(JobKind::SolarUpdate, ui.ctx());
+                }
+                if self.newer_release().is_some() {
+                    self.update_button(ui);
+                }
+                if let Some(page) = self.solar_update.as_ref().and_then(|v| v.get("page")).and_then(|x| x.as_str()) {
+                    if ui.add(ghost_button("Release notes")).clicked() {
+                        ui.ctx().open_url(egui::OpenUrl::new_tab(page));
+                    }
+                }
+            });
+        });
+        ui.add_space(8.0);
+        card(ui, "Launcher accent", |ui| {
+            ui.label(
+                RichText::new("The colour of the Play button, toggles, tabs and highlights in this window. Saved with the other options.")
+                    .size(12.5)
+                    .color(MUTED),
+            );
+            ui.add_space(4.0);
+            let now = accent();
+            let mut pick = [now.r(), now.g(), now.b()];
+            let mut chosen: Option<Option<[u8; 3]>> = None;
+            ui.horizontal(|ui| {
+                if ui.color_edit_button_srgb(&mut pick).changed() {
+                    chosen = Some(Some(pick));
+                }
+                ui.label(RichText::new(format!("#{:02x}{:02x}{:02x}", pick[0], pick[1], pick[2])).monospace());
+            });
+            ui.horizontal(|ui| {
+                let menu = if self.accent_loaded && self.accent_saved_enabled { Some(self.accent_saved_color) } else { None };
+                if ui
+                    .add_enabled(menu.is_some(), ghost_button("Match the menu accent"))
+                    .on_disabled_hover_text("menu.js uses Lunar's blue")
+                    .clicked()
+                {
+                    chosen = Some(menu);
+                }
+                if ui.add_enabled(now != DEFAULT_ACCENT, ghost_button("Default blue")).clicked() {
+                    chosen = Some(None);
+                }
+            });
+            if let Some(c) = chosen {
+                match c {
+                    Some(c) => {
+                        self.settings.insert("launcherAccent".into(), Value::String(format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2])));
+                        set_accent(ui.ctx(), Color32::from_rgb(c[0], c[1], c[2]));
+                    }
+                    None => {
+                        self.settings.insert("launcherAccent".into(), Value::Null);
+                        set_accent(ui.ctx(), DEFAULT_ACCENT);
+                    }
+                }
+            }
+        });
+    }
+
     // ----------------------------------------------------------------- customize
     fn customize(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
@@ -1651,86 +1754,6 @@ impl App {
                             }
                         });
                     });
-                });
-                ui.add_space(8.0);
-                card(ui, "Updates", |ui| {
-                    let installed = self
-                        .solar_update
-                        .as_ref()
-                        .and_then(|v| v.get("installed"))
-                        .and_then(|x| x.as_str())
-                        .map(|s| s.to_string());
-                    let latest = self.solar_update.as_ref().and_then(|v| v.get("latest")).and_then(|x| x.as_str()).map(|s| s.to_string());
-                    ui.label(
-                        RichText::new(
-                            "Checks GitHub for a new Solar Tweaks Reborn release (engine, launcher and menu files ship together) each time the launcher opens.",
-                        )
-                        .size(12.5)
-                        .color(MUTED),
-                    );
-                    ui.label(format!(
-                        "Installed: {}    Latest: {}",
-                        installed.as_deref().unwrap_or("not installed by the installer"),
-                        latest.as_deref().unwrap_or(if self.jobs.contains_key(&JobKind::SolarUpdate) { "checking…" } else { "unknown" })
-                    ));
-                    ui.horizontal(|ui| {
-                        let checking = self.jobs.contains_key(&JobKind::SolarUpdate);
-                        if ui.add_enabled(!checking, ghost_button("Check now")).clicked() {
-                            self.solar_update_manual = true;
-                            self.run(JobKind::SolarUpdate, ui.ctx());
-                        }
-                        if self.newer_release().is_some() {
-                            self.update_button(ui);
-                        }
-                        if let Some(page) = self.solar_update.as_ref().and_then(|v| v.get("page")).and_then(|x| x.as_str()) {
-                            if ui.add(ghost_button("Release notes")).clicked() {
-                                ui.ctx().open_url(egui::OpenUrl::new_tab(page));
-                            }
-                        }
-                    });
-                });
-                ui.add_space(8.0);
-                card(ui, "Launcher accent", |ui| {
-                    ui.label(
-                        RichText::new("The colour of the Play button, toggles, tabs and highlights in this window. Saved with the other options.")
-                            .size(12.5)
-                            .color(MUTED),
-                    );
-                    ui.add_space(4.0);
-                    let now = accent();
-                    let mut pick = [now.r(), now.g(), now.b()];
-                    let mut chosen: Option<Option<[u8; 3]>> = None;
-                    ui.horizontal(|ui| {
-                        if ui.color_edit_button_srgb(&mut pick).changed() {
-                            chosen = Some(Some(pick));
-                        }
-                        ui.label(RichText::new(format!("#{:02x}{:02x}{:02x}", pick[0], pick[1], pick[2])).monospace());
-                    });
-                    ui.horizontal(|ui| {
-                        let menu = if self.accent_loaded && self.accent_saved_enabled { Some(self.accent_saved_color) } else { None };
-                        if ui
-                            .add_enabled(menu.is_some(), ghost_button("Match the menu accent"))
-                            .on_disabled_hover_text("menu.js uses Lunar's blue")
-                            .clicked()
-                        {
-                            chosen = Some(menu);
-                        }
-                        if ui.add_enabled(now != DEFAULT_ACCENT, ghost_button("Default blue")).clicked() {
-                            chosen = Some(None);
-                        }
-                    });
-                    if let Some(c) = chosen {
-                        match c {
-                            Some(c) => {
-                                self.settings.insert("launcherAccent".into(), Value::String(format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2])));
-                                set_accent(ui.ctx(), Color32::from_rgb(c[0], c[1], c[2]));
-                            }
-                            None => {
-                                self.settings.insert("launcherAccent".into(), Value::Null);
-                                set_accent(ui.ctx(), DEFAULT_ACCENT);
-                            }
-                        }
-                    }
                 });
                 ui.add_space(8.0);
                 card(ui, "Menu accent", |ui| {

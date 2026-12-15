@@ -286,12 +286,14 @@ public final class ClientmeticsCapes {
      * Answers the locker panel in Lunar's web UI (menu.js), through Solar's hook on the UI's file
      * handler. Paths under {@code /solar/clientmetics/}:
      * <ul>
-     *   <li>{@code state.js?cb=<name>} -> {@code <name>({...})}: sign-in state, our cape, and the
-     *       capes we may pick;</li>
-     *   <li>{@code pick.js?id=<id>&cb=<name>} -> picks a cape (empty id: none), sent with the next
-     *       sync (within ~3 s), then answers like state.js;</li>
-     *   <li>{@code cape/<id>.png} -> that cape's image, for the preview (null until downloaded).</li>
+     *   <li>{@code state/<cb>.js} -> {@code <cb>({...})}: sign-in state, our cape, and the capes we
+     *       may pick;</li>
+     *   <li>{@code pick/<cb>/<id>.js} -> picks a cape ({@code ~}: none), sent with the next sync
+     *       (within ~3 s), then answers like state;</li>
+     *   <li>{@code cape/<id>/<n>.png} -> that cape's image, for the preview (null until downloaded;
+     *       n only defeats caching).</li>
      * </ul>
+     * Everything is in the path: Lunar's UI file handler may not pass query strings on.
      * Never blocks: the UI asks again for anything not ready yet. Returns null for unknown paths.
      */
     public static byte[] web(String path) {
@@ -309,6 +311,19 @@ public final class ClientmeticsCapes {
             }
             webWanted = System.currentTimeMillis();
             if (!synced) syncSoon = true;
+            if (logged.putIfAbsent("web", Boolean.TRUE) == null) log("locker panel connected (" + p + ")");
+            String[] seg = p.split("/");
+            String last = seg[seg.length - 1];
+            if (seg.length == 2 && seg[0].equals("state") && last.endsWith(".js")) {
+                query = "cb=" + last.substring(0, last.length() - 3);
+                p = "state.js";
+            } else if (seg.length == 3 && seg[0].equals("pick") && last.endsWith(".js")) {
+                String id = last.substring(0, last.length() - 3);
+                query = "cb=" + seg[1] + "&id=" + (id.equals("~") ? "" : id);
+                p = "pick.js";
+            } else if (seg.length == 3 && seg[0].equals("cape") && last.endsWith(".png")) {
+                p = "cape/" + seg[1] + ".png";
+            }
             String cb = param(query, "cb");
             if (cb == null || !cb.matches("[A-Za-z_$][A-Za-z0-9_$.]{0,63}")) cb = "void";
             if (p.equals("state.js")) return script(cb, stateJson());

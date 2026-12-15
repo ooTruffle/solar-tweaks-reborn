@@ -194,6 +194,15 @@ final class SolarHooks {
         }
     }
 
+    /** Whether a texture location is one of Solar's Clientmetics cape textures ("solarcm:..."). */
+    static boolean solar$cmours(Object location) {
+        try {
+            return location != null && String.valueOf(location).startsWith("solarcm:");
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     /** Menu UI doesResourceExist hook: override files, and the Clientmetics locker paths. */
     static boolean solar$exists(String dir, String name) {
         if (name != null && name.indexOf("solar/clientmetics/") >= 0) return true;

@@ -253,6 +253,43 @@ val assetTweaks: List<Tweak> = listOf(
         },
         apply = { c, m, cfg -> capeHook(c, m, cfg, playerSlot = 1) }
     ),
+    // With a Lunar cloak equipped, Lunar's conditions in the cape layer skip the vanilla texture
+    // bind and cape draw and render the cloak instead. For a player with a Clientmetics cape, both
+    // say yes, so the cape (already returned by the lookup above) is drawn in place of the cloak.
+    Tweak(
+        id = "clientmeticsCapesOverCloaks",
+        needle = "lunar\$doRenderLayer",
+        enabled = { it.modules.clientmeticsCapes.isEnabled },
+        matchClass = { c -> c.name == "net/minecraft/client/renderer/entity/layers/LayerCape" },
+        matchMethod = { _, m ->
+            !m.isStaticMethod && m.name.startsWith("wrapWithCondition\$") && (
+                (m.name.endsWith("lunar\$doRenderLayer") && m.desc == "(Lnet/minecraft/client/model/ModelPlayer;FL$ACP;)Z") ||
+                (m.name.endsWith("lunar\$bindTexture") && m.desc == "(Lnet/minecraft/client/renderer/entity/RenderPlayer;L$RL;)Z"))
+        },
+        apply = { c, m, _ ->
+            HookTemplate.installInto(c)
+            val skip = LabelNode()
+            val draw = m.name.endsWith("doRenderLayer")
+            m.prepend(InsnList().apply {
+                if (draw) {
+                    add(VarInsnNode(ALOAD, 3))
+                    add(MethodInsnNode(INVOKESTATIC, c.name, "solar\$cmcape", "(Ljava/lang/Object;)Ljava/lang/Object;", false))
+                    add(JumpInsnNode(IFNULL, skip))
+                } else {
+                    add(VarInsnNode(ALOAD, 2))
+                    add(MethodInsnNode(INVOKESTATIC, c.name, "solar\$cmours", "(Ljava/lang/Object;)Z", false))
+                    add(JumpInsnNode(IFEQ, skip))
+                }
+                add(InsnNode(ICONST_1))
+                add(InsnNode(IRETURN))
+                add(skip)
+                val locals: Array<Any> = if (draw) arrayOf(c.name, "net/minecraft/client/model/ModelPlayer", FLOAT, ACP)
+                else arrayOf(c.name, "net/minecraft/client/renderer/entity/RenderPlayer", RL)
+                add(FrameNode(F_FULL, locals.size, locals, 0, arrayOf()))
+            })
+            if (draw) "a Clientmetics cape is drawn instead of a Lunar cloak" else "binds the Clientmetics cape texture"
+        }
+    ),
     Tweak(
         id = "clientmeticsCapesVanilla",
         needle = "getLocationCape",

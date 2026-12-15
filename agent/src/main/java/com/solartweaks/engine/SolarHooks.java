@@ -52,6 +52,10 @@ final class SolarHooks {
     /** ClassLoader.getResourceAsStream / menu UI request hook. */
     static InputStream solar$stream(String dir, String name) {
         try {
+            if (name != null && name.indexOf("solar/clientmetics/") >= 0) {
+                byte[] b = solar$cmweb(name);
+                return b == null ? null : new ByteArrayInputStream(b);
+            }
             File f = solar$file(dir, name);
             return f == null ? null : new FileInputStream(f);
         } catch (Throwable t) {
@@ -168,6 +172,7 @@ final class SolarHooks {
     /** ClientmeticsCapes.capeFor, found once through the system class loader (the agent's). */
     static java.lang.reflect.Method solar$cmCapeFor;
     static boolean solar$cmOff;
+    static java.lang.reflect.Method solar$cmWeb;
 
     /**
      * The Clientmetics cape texture for a player (a ResourceLocation), or null. Never throws: any
@@ -185,6 +190,27 @@ final class SolarHooks {
             return m.invoke(null, player);
         } catch (Throwable t) {
             solar$cmOff = true;
+            return null;
+        }
+    }
+
+    /** Menu UI doesResourceExist hook: override files, and the Clientmetics locker paths. */
+    static boolean solar$exists(String dir, String name) {
+        if (name != null && name.indexOf("solar/clientmetics/") >= 0) return true;
+        return solar$file(dir, name) != null;
+    }
+
+    /** The Clientmetics locker panel's answer for a UI path (ClientmeticsCapes.web), or null. */
+    static byte[] solar$cmweb(String path) {
+        try {
+            java.lang.reflect.Method m = solar$cmWeb;
+            if (m == null) {
+                Class<?> c = Class.forName("com.solartweaks.engine.ClientmeticsCapes", true, ClassLoader.getSystemClassLoader());
+                m = c.getMethod("web", String.class);
+                solar$cmWeb = m;
+            }
+            return (byte[]) m.invoke(null, path);
+        } catch (Throwable t) {
             return null;
         }
     }

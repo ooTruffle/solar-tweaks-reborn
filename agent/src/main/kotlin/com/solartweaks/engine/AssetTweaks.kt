@@ -169,8 +169,8 @@ val assetTweaks: List<Tweak> = listOf(
             m.prepend(InsnList().apply {
                 add(LdcInsnNode(cfg.overridesDir()))
                 add(VarInsnNode(ALOAD, 1))
-                add(MethodInsnNode(INVOKESTATIC, c.name, "solar\$file", "(L$STR;L$STR;)Ljava/io/File;", false))
-                add(JumpInsnNode(IFNULL, skip))
+                add(MethodInsnNode(INVOKESTATIC, c.name, "solar\$exists", "(L$STR;L$STR;)Z", false))
+                add(JumpInsnNode(IFEQ, skip))
                 add(InsnNode(ICONST_1))
                 add(InsnNode(IRETURN))
                 add(skip)

@@ -60,6 +60,15 @@ public final class ClientmeticsCapes {
     private static final Map<String, Boolean> failed = new ConcurrentHashMap<>();
     private static final Map<String, Boolean> downloading = new ConcurrentHashMap<>();
 
+    // Locker panel (see web()): what the last sync said we may wear, and a pick to send.
+    private static volatile List<Map<?, ?>> available = new ArrayList<>();
+    private static volatile String ownId;
+    private static volatile boolean synced;
+    private static volatile String problem;
+    private static volatile long webWanted;
+    private static final java.util.concurrent.atomic.AtomicReference<String> pick = new java.util.concurrent.atomic.AtomicReference<>();
+    private static final Map<String, byte[]> previews = new ConcurrentHashMap<>();
+
     private static volatile ClassLoader game;
     private static volatile Thread worker;
     private static volatile boolean syncSoon;
@@ -136,16 +145,19 @@ public final class ClientmeticsCapes {
                 boolean due = now - lastSync >= SYNC_INTERVAL_MS || (syncSoon && now - lastSync >= MIN_SYNC_GAP_MS);
                 if (!due) continue;
                 seen.values().removeIf(at -> now - at > SEEN_TTL_MS);
-                if (seen.isEmpty() && self == null) {
+                if (seen.isEmpty() && self == null && now - webWanted > SEEN_TTL_MS) {
                     lastSync = now;
                     continue;
                 }
                 syncSoon = false;
                 lastSync = now;
                 sync();
+                problem = null;
             } catch (InterruptedException e) {
                 return;
             } catch (Throwable t) {
+                Throwable cause = t instanceof java.lang.reflect.InvocationTargetException && t.getCause() != null ? t.getCause() : t;
+                problem = cause.getClass().getSimpleName() + (cause.getMessage() != null ? ": " + cause.getMessage() : "");
                 once("sync", t);
             }
         }
@@ -162,7 +174,11 @@ public final class ClientmeticsCapes {
             if (n++ > 0) body.append(',');
             body.append('"').append(uuid).append('"');
         }
-        body.append("]}");
+        body.append(']');
+        // A pick from the locker panel: an id to wear, or "" to take ours off (null to the server).
+        String picked = pick.get();
+        if (picked != null) body.append(",\"cape\":").append(picked.isEmpty() ? "null" : Json.quote(picked));
+        body.append('}');
         Http r = post("/v1/sync", body.toString(), token);
         if (r.status == 401) {
             token = null;
@@ -181,10 +197,17 @@ public final class ClientmeticsCapes {
                 if (cape != null && uuid != null) next.put(uuid, cape);
             }
         }
-        if (self != null) {
-            Cape own = Cape.parse(root.get("cape"));
-            if (own != null) next.put(self, own);
+        Cape own = Cape.parse(root.get("cape"));
+        if (self != null && own != null) next.put(self, own);
+        if (self != null && own == null) capes.remove(self);
+        ownId = own == null ? null : own.id;
+        List<Map<?, ?>> avail = new ArrayList<>();
+        if (root.get("available") instanceof List) {
+            for (Object o : (List<?>) root.get("available")) if (Cape.parse(o) != null) avail.add((Map<?, ?>) o);
         }
+        available = avail;
+        synced = true;
+        if (picked != null) pick.compareAndSet(picked, null);
         // Answers cover the players asked about: drop capes of players who no longer wear one.
         for (UUID uuid : lookup) if (!next.containsKey(uuid)) capes.remove(uuid);
         capes.putAll(next);
@@ -255,6 +278,130 @@ public final class ClientmeticsCapes {
         int[][] argb = new int[count][];
         for (int i = 0; i < count; i++) argb[i] = image.getRGB(0, i * fh, w, fh, null, 0, w);
         return new Frames(w, fh, argb);
+    }
+
+    // ------------------------------------------------------------------ locker panel (web UI)
+
+    /**
+     * Answers the locker panel in Lunar's web UI (menu.js), through Solar's hook on the UI's file
+     * handler. Paths under {@code /solar/clientmetics/}:
+     * <ul>
+     *   <li>{@code state.js?cb=<name>} -> {@code <name>({...})}: sign-in state, our cape, and the
+     *       capes we may pick;</li>
+     *   <li>{@code pick.js?id=<id>&cb=<name>} -> picks a cape (empty id: none), sent with the next
+     *       sync (within ~3 s), then answers like state.js;</li>
+     *   <li>{@code cape/<id>.png} -> that cape's image, for the preview (null until downloaded).</li>
+     * </ul>
+     * Never blocks: the UI asks again for anything not ready yet. Returns null for unknown paths.
+     */
+    public static byte[] web(String path) {
+        if (!enabled || path == null) return null;
+        try {
+            String p = path.replace('\\', '/');
+            int at = p.indexOf("solar/clientmetics/");
+            if (at < 0) return null;
+            p = p.substring(at + "solar/clientmetics/".length());
+            String query = "";
+            int q = p.indexOf('?');
+            if (q >= 0) {
+                query = p.substring(q + 1);
+                p = p.substring(0, q);
+            }
+            webWanted = System.currentTimeMillis();
+            if (!synced) syncSoon = true;
+            String cb = param(query, "cb");
+            if (cb == null || !cb.matches("[A-Za-z_$][A-Za-z0-9_$.]{0,63}")) cb = "void";
+            if (p.equals("state.js")) return script(cb, stateJson());
+            if (p.equals("pick.js")) {
+                String id = param(query, "id");
+                if (id == null) return null;
+                if (!id.isEmpty() && findAvailable(id) == null) return script(cb, "{\"error\":\"not available\"}");
+                pick.set(id);
+                syncSoon = true;
+                return script(cb, stateJson());
+            }
+            if (p.startsWith("cape/") && p.endsWith(".png")) {
+                Map<?, ?> m = findAvailable(p.substring(5, p.length() - 4));
+                Cape cape = m == null ? null : Cape.parse(m);
+                if (cape == null) return null;
+                byte[] png = previews.get(cape.hash);
+                if (png == null) fetchPreview(cape);
+                return png;
+            }
+        } catch (Throwable t) {
+            once("locker", t);
+        }
+        return null;
+    }
+
+    private static Map<?, ?> findAvailable(String id) {
+        for (Map<?, ?> m : available) if (id.equals(m.get("id"))) return m;
+        return null;
+    }
+
+    private static String param(String query, String name) {
+        for (String part : query.split("&")) {
+            int e = part.indexOf('=');
+            String k = e < 0 ? part : part.substring(0, e);
+            if (!k.equals(name)) continue;
+            try {
+                return java.net.URLDecoder.decode(e < 0 ? "" : part.substring(e + 1), "UTF-8");
+            } catch (Exception ex) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private static byte[] script(String cb, String json) {
+        return (cb + "(" + json + ");").getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static String stateJson() {
+        StringBuilder sb = new StringBuilder("{");
+        sb.append("\"server\":").append(Json.quote(server));
+        sb.append(",\"running\":").append(game != null);
+        sb.append(",\"signedIn\":").append(token != null);
+        sb.append(",\"synced\":").append(synced);
+        String pr = problem;
+        sb.append(",\"problem\":").append(pr == null ? "null" : Json.quote(pr));
+        String own = ownId;
+        sb.append(",\"cape\":").append(own == null ? "null" : Json.quote(own));
+        String pk = pick.get();
+        sb.append(",\"pending\":").append(pk == null ? "null" : Json.quote(pk));
+        sb.append(",\"available\":[");
+        int n = 0;
+        for (Map<?, ?> m : available) {
+            Cape c = Cape.parse(m);
+            if (c == null) continue;
+            if (n++ > 0) sb.append(',');
+            sb.append("{\"id\":").append(Json.quote(c.id));
+            sb.append(",\"name\":").append(Json.quote(m.get("name") instanceof String ? (String) m.get("name") : c.id));
+            sb.append(",\"fps\":").append(c.fps);
+            if (m.get("variantOf") instanceof String) sb.append(",\"variantOf\":").append(Json.quote((String) m.get("variantOf")));
+            if (m.get("swatch") instanceof String && ((String) m.get("swatch")).matches("#[0-9a-fA-F]{6}")) sb.append(",\"swatch\":").append(Json.quote((String) m.get("swatch")));
+            sb.append(",\"smooth\":").append(Boolean.TRUE.equals(m.get("smooth")));
+            sb.append('}');
+        }
+        return sb.append("]}").toString();
+    }
+
+    private static void fetchPreview(Cape cape) {
+        if (failed.containsKey(cape.hash) || downloading.putIfAbsent("preview:" + cape.hash, Boolean.TRUE) != null) return;
+        Thread t = new Thread(() -> {
+            try {
+                Http r = get("/v1/capes/" + cape.id + ".png");
+                if (r.status != 200) throw new IOException("answered " + r.status);
+                if (!cape.hash.equals(sha256(r.body))) throw new IOException("changed on the server (hash mismatch)");
+                previews.put(cape.hash, r.body);
+            } catch (Throwable e) {
+                once("preview " + cape.id, e);
+            } finally {
+                downloading.remove("preview:" + cape.hash);
+            }
+        }, "Solar Clientmetics preview " + cape.id);
+        t.setDaemon(true);
+        t.start();
     }
 
     // ------------------------------------------------------------------ Minecraft (reflection)
@@ -549,6 +696,7 @@ public final class ClientmeticsCapes {
             for (int k = 0; k < v.length(); k++) {
                 char c = v.charAt(k);
                 if (c == '"' || c == '\\') sb.append('\\').append(c);
+                else if (c == '<' || c == 0x2028 || c == 0x2029) sb.append(String.format("\\u%04x", (int) c)); // safe inside a script
                 else if (c < 0x20) sb.append(String.format("\\u%04x", (int) c));
                 else sb.append(c);
             }

@@ -6,7 +6,8 @@ Engine, ported to modern Lunar) plus a standalone launcher.
 ![Main menu with Solar Tweaks Reborn](docs/main-menu.webp)
 
 - Solar branding: window title, logo and title on the main menu, a red accent, cleaned-up menu,
-  and the overlay pack's panorama as the menu background all year (no seasonal themes).
+  and the overlay pack's panorama as the menu and loading-screen background all year (no seasonal
+  themes).
 - Clientmetics capes next to your Lunar cloaks in the locker.
 - Solar Tweaks players are tagged through the ClientTag server: the Solar logo on their nametag and
   in the tab list, Lunar's logo for everyone else.

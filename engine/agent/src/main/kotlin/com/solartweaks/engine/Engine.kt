@@ -6,10 +6,20 @@ import org.objectweb.asm.tree.ClassNode
 import org.objectweb.asm.tree.MethodNode
 
 /** Package prefixes (internal names) of classes we are willing to touch. */
-val targetPrefixes = listOf("com/moonsworth/", "com/lunarclient/", "lunar/")
+val targetPrefixes = listOf(
+    "com/moonsworth/", "com/lunarclient/", "lunar/",
+    // anonymous inner classes for sarcioFixes (fixMinuteStatUnit, fixSkinDownloadTimeouts)
+    "net/minecraft/stats/StatBase$", "net/minecraft/client/renderer/ThreadDownloadImageData$"
+)
 
 /** Single Minecraft classes we touch (exact internal names): the cape lookups, for Clientmetics capes. */
 val targetClasses = setOf(
+    // sarcioFixes
+    "net/minecraft/client/renderer/entity/layers/LayerSpiderEyes",
+    "net/minecraft/client/renderer/entity/layers/LayerWitherAura",
+    "net/minecraft/client/renderer/entity/layers/LayerCreeperCharge",
+    "net/minecraft/client/network/NetHandlerPlayClient",
+    "net/minecraft/client/model/ModelVillager",
     "net/minecraft/client/renderer/entity/layers/LayerCape",
     "net/minecraft/client/entity/AbstractClientPlayer",
     "net/minecraft/client/gui/GuiPlayerTabOverlay", // clientTagsTab

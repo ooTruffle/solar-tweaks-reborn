@@ -8,6 +8,10 @@ Engine, ported to modern Lunar) plus a standalone launcher.
 - Solar branding: window title, logo and title on the main menu, a red accent, cleaned-up menu,
   and a loading-screen background made from the overlay pack's panorama.
 - Clientmetics capes next to your Lunar cloaks in the locker.
+- Vanilla 1.8.9 bugfixes from [Sarcio](https://github.com/QuicksilverMC/Sarcio): no see-through
+  rendering after spider eyes or charged creepers and withers, skin downloads that time out instead
+  of hanging, "min" for minutes in statistics, no "Unable to locate sign" chat spam, and villager
+  robes the right length.
 - Solar Tweaks players are tagged through the ClientTag server: the Solar logo on their nametag and
   in the tab list, Lunar's logo for everyone else.
 - No crash reports or analytics sent to Lunar; no blog posts, promotions or store badges, and no
@@ -66,6 +70,8 @@ To undo it, run the same script with `-Remove`.
   ([Solar-Engine](https://github.com/FreeWaY006/Solar-Engine), GPL-3.0).
 - Red menu backgrounds and icons: the *Solar_Tweaks_Overlay* pack (`Overlay For ST [Icons]`) by
   redefault, used with permission.
+- Bugfixes (`bugfixes.*`): ported from [Sarcio](https://github.com/QuicksilverMC/Sarcio) by
+  QuicksilverMC (LGPL-3.0), rewritten as Solar Engine bytecode edits in `SarcioFixes.kt`.
 
 ## Tweaks (config keys)
 
@@ -88,6 +94,12 @@ To undo it, run the same script with `-Remove`.
 | `privacy.blockCrashReports` | on | Lunar's Sentry crash reporter never starts, so crashes, breadcrumbs and log attachments are not sent. | matched (Genesis jar, bakes) |
 | `privacy.blockAnalytics` | on | Lunar's analytics client (`analytics.lunarclientprod.com`) is pointed at a closed local port, so its events never leave the PC. | matched (`lunar.jar`, bakes) |
 | `debug` | off | Logs every transform, not just the first one | – |
+| `bugfixes.spiderEyesDepth` | on | Invisible spiders' eyes no longer leave depth writes off (Sarcio) | matched (bakes) |
+| `bugfixes.chargedMobDepth` | on | Charged creepers and withers no longer leave depth writes off (Sarcio) | matched (bakes) |
+| `bugfixes.skinDownloadTimeouts` | on | Skin and cape downloads give up after 10 s (Sarcio) | matched (bakes) |
+| `bugfixes.minuteStatUnit` | on | Statistics say "min" for minutes (Sarcio) | matched (bakes) |
+| `bugfixes.hideSignDebug` | on | No "Unable to locate sign at ..." chat messages (Sarcio) | matched (bakes) |
+| `bugfixes.villagerRobeHeight` | on | Villager robes are the right length (Sarcio) | matched (bakes) |
 
 "Matched" means the offline harness found exactly one target class for that tweak in `lunar.jar` and in
 all 22 Genesis bake caches on this PC (several Lunar builds with different obfuscation). Every changed

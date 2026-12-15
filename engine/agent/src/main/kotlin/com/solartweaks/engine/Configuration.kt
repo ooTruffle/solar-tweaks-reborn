@@ -53,7 +53,26 @@ data class Modules(
     val mainMenu: MainMenu = MainMenu(),
     val clientmeticsCapes: ClientmeticsCapesModule = ClientmeticsCapesModule(),
     val clientTags: ClientTagsModule = ClientTagsModule(),
-    val privacy: Privacy = Privacy()
+    val privacy: Privacy = Privacy(),
+    val bugfixes: Bugfixes = Bugfixes()
+)
+
+/** Vanilla 1.8.9 bugfixes ported from Sarcio (github.com/QuicksilverMC/Sarcio, LGPL-3.0). */
+@Serializable
+data class Bugfixes(
+    /** Invisible spiders' eyes no longer leave depth writes off (things drawn through walls). */
+    val spiderEyesDepth: Boolean = true,
+    /** Charged creepers and withers no longer leave depth writes off. */
+    val chargedMobDepth: Boolean = true,
+    /** Skin and cape downloads give up after 10 seconds instead of hanging. */
+    val skinDownloadTimeouts: Boolean = true,
+    /** Time statistics say "min" for minutes instead of "m". */
+    val minuteStatUnit: Boolean = true,
+    /** No "Unable to locate sign at ..." messages in chat. */
+    val hideSignDebug: Boolean = true,
+    /** Villager robes are the right length. */
+    val villagerRobeHeight: Boolean = true,
+    val isEnabled: Boolean = true
 )
 
 @Serializable

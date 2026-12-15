@@ -1,0 +1,12 @@
+{
+  "modules": {
+    "windowTitle": { "title": "Solar Tweaks", "keepMinecraftVersion": true, "showEngineVersion": true, "isEnabled": true },
+    "metadata": { "removeBlogPosts": true, "removePinnedServers": true, "removeFeaturedServers": true, "removeStoreBadge": true, "removeAlerts": true, "isEnabled": true },
+    "removeMousePopup": { "isEnabled": true },
+    "clientTags": { "server": "https://clienttags.fluffykiwi.net", "isEnabled": true },
+    "removeProfilesCap": { "isEnabled": true },
+    "lunarOverlays": { "isEnabled": true },
+    "removePromotions": { "isEnabled": true }
+  },
+  "debug": false
+}

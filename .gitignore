@@ -1,0 +1,15 @@
+# build outputs
+engine/build/
+engine/agent/build/
+engine/.gradle/
+launcher/ui/target/
+*.exe
+dist/
+# the launcher's own files at run time
+launcher/cache/
+launcher/logs/
+launcher/launcher-settings.json
+launcher/running.json
+*.bak
+solar-engine-modern.jar
+solar-engine-modern.next.jar

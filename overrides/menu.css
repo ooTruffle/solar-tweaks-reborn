@@ -1,0 +1,8 @@
+/*
+  Solar Engine: extra CSS for Lunar's in-game menus (main menu etc.).
+  This file is added to the menu page every time it loads. It starts empty on purpose:
+  Lunar's menu uses generated class names, so rules are best written against what is
+  actually on your screen. Example (hides everything with a title attribute "Store"):
+
+  [title="Store"] { display: none !important; }
+*/

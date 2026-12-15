@@ -1,0 +1,67 @@
+{
+  "modules": {
+    "windowTitle": {
+      "title": "Solar Tweaks Reborn",
+      "keepMinecraftVersion": true,
+      "showEngineVersion": true,
+      "isEnabled": true
+    },
+    "metadata": {
+      "removeBlogPosts": true,
+      "removePinnedServers": true,
+      "removeFeaturedServers": true,
+      "removeStoreBadge": true,
+      "removeAlerts": false,
+      "isEnabled": true
+    },
+    "removeMousePopup": {
+      "isEnabled": true
+    },
+    "removeProfilesCap": {
+      "isEnabled": true
+    },
+    "lunarOverlays": {
+      "isEnabled": false
+    },
+    "removePromotions": {
+      "isEnabled": true
+    },
+    "assetOverrides": {
+      "directory": "",
+      "isEnabled": true
+    },
+    "mainMenu": {
+      "hideButtons": [
+        "btnSatellite",
+        "btnXboxFriends",
+        "btnLanguage",
+        "btnRealms",
+        "btnRewindEditor",
+        "btnReplayViewer",
+        "btnFlashback",
+        "store",
+        "discover"
+      ],
+      "isEnabled": true,
+      "hideCards": [
+        "advent",
+        "discordCta",
+        "wrapped"
+      ]
+    },
+    "clientmeticsCapes": {
+      "server": "https://clientmetics.fluffykiwi.net",
+      "isEnabled": true
+    },
+    "clientTags": {
+      "server": "https://clienttags.fluffykiwi.net",
+      "isEnabled": true
+    },
+    "privacy": {
+      "blockCrashReports": true,
+      "blockAnalytics": true,
+      "isEnabled": true
+    }
+  },
+  "debug": false
+}

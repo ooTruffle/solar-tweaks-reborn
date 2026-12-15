@@ -1,0 +1,295 @@
+# Solar Tweaks Reborn
+
+Cosmetic and quality-of-life tweaks for the current Lunar Client 1.8.9: a Java agent (the Solar
+Engine, ported to modern Lunar) plus a standalone launcher.
+
+![Main menu with Solar Tweaks Reborn](docs/main-menu.webp)
+
+- Solar branding: window title, logo and title on the main menu, a red accent, cleaned-up menu.
+- Clientmetics capes next to your Lunar cloaks in the locker.
+- Solar Tweaks players are tagged through the ClientTag server: the Solar logo on their nametag and
+  in the tab list, Lunar's logo for everyone else.
+- No crash reports or analytics sent to Lunar; no blog posts, promotions or store badges.
+
+It is cosmetic and QoL only: no gameplay advantages. Not affiliated with Lunar Client, Mojang or Microsoft.
+
+## Install
+
+1. Install [Lunar Client](https://www.lunarclient.com) and sign in once.
+2. Download `SolarTweaksRebornSetup-<version>.exe` from
+   [Releases](https://github.com/ooTruffle/solar-tweaks-reborn/releases) and run it. It installs for
+   your Windows user only (no admin) into `%LOCALAPPDATA%\Programs\Solar Tweaks Reborn`, with Start
+   menu and desktop shortcuts.
+3. Open **Solar Tweaks Reborn**, pick your account and press Play.
+
+Uninstall from Windows' *Installed apps*. Your Lunar install and accounts are not touched.
+Installing a newer version over an older one keeps your `config.json` and launcher settings.
+
+### Using the Lunar launcher instead
+
+The agent also runs from Lunar's own launcher. `enable-solar.ps1` adds it to
+`%USERPROFILE%\.lunarclient\settings\launcher.json` (`settings.jvmArgs`), which some launcher builds
+only show in advanced mode:
+
+1. Fully quit the Lunar launcher, including from the system tray.
+2. Run `powershell -ExecutionPolicy Bypass -File .\enable-solar.ps1` from the install folder
+   (it backs up `launcher.json` first and keeps any other JVM arguments you have).
+3. Launch normally from the launcher.
+4. Check the game log for `[SolarEngine]` lines.
+
+To undo it, run the same script with `-Remove`.
+
+## What's in this repo
+
+| Path | What it is |
+|---|---|
+| `engine/` | The Solar Engine agent (Kotlin + ASM), with its history from the `modern-lunar` branch. |
+| `launcher/` | The launcher: `solar-cli.exe` / `SolarLauncher.exe` (C#) and the `solar-launcher.exe` window (Rust, `launcher/ui`). |
+| `installer/` | The Windows installer and `build-installer.ps1`, which builds everything into one setup exe. |
+| `overrides/` | Menu script and styles (`menu.js`, `menu.css`) and the asset overrides (logos, icons, backgrounds). |
+| `config.json` | Default engine config. |
+| `verify.ps1` | Offline check of your *current* Lunar install. It never starts the game. Run it after Lunar updates. |
+| `make-logo.ps1` / `import-overlay.ps1` | Write a logo pack / an overlay pack's assets into `overrides/`. |
+| `test/` | The JVM link/verify smoke tests and a test config with everything on. |
+
+## Credits
+
+- Solar Engine and Solar Tweaks: the original projects this is built on
+  ([Solar-Engine](https://github.com/FreeWaY006/Solar-Engine), GPL-3.0).
+- Red menu backgrounds and icons: the *Solar_Tweaks_Overlay* pack (`Overlay For ST [Icons]`) by
+  redefault, used with permission.
+
+## Tweaks (config keys)
+
+| Key | Default | What it does | Status on your install |
+|---|---|---|---|
+| `windowTitle` | on | Custom window title (`title`). `keepMinecraftVersion` keeps Lunar's " 1.8.9 (branch)" suffix. `showEngineVersion` appends the engine version. | matched |
+| `metadata.removeBlogPosts` | on | Removes the blog/news tiles on the main menu | matched |
+| `metadata.removePinnedServers` | on | Removes advertised (pinned) servers in Multiplayer | matched |
+| `metadata.removeFeaturedServers` | on | Removes featured ("star") servers pushed via metadata | matched |
+| `metadata.removeStoreBadge` | on | Removes the store badge nag pushed via metadata | matched |
+| `metadata.removeAlerts` | **off** | Removes metadata alert pop-ups. These are sometimes real outage notices. | matched |
+| `removeMousePopup` | on | Stops the mouse polling-rate detection thread and its popup | matched |
+| `removeProfilesCap` | on | Removes the 8-profile limit in the mod-menu profile screen | matched (3 sites) |
+| `lunarOverlays` | off | Lets resource packs re-texture Lunar's own `assets/lunar/...` (client-side visuals only) | matched |
+| `removePromotions` | on | Ignores launcher-pushed "pending promotion" popups in-game | matched |
+| `assetOverrides` | on | Files in `overrides/assets/...` replace Lunar's own file at the same path (logo, icons, textures, sounds, and the menu page's own `assets/...`). Also adds `overrides/menu.css` / `menu.js` to the main-menu page. `directory` blank = `overrides` next to `config.json`. | matched (Genesis loader + menu UI handler) |
+| `mainMenu.hideButtons` | Satellite, XboxFriends, Language, Realms, RewindEditor, ReplayViewer, Flashback, store, discover | Leaves these buttons out of what the menu page receives. They stay registered inside Lunar, because removing them there crashes Lunar's menu code. Other keys: `btnMenu`, `btnLocker`, `btnOptions`, `btnModMenu`, `singleplayer`, `multiplayer`. | matched (3 menu models; `MULTIPLE classes` is expected) |
+| `mainMenu.hideCards` | advent, discordCta, wrapped | Removes home-screen extras Lunar enables through its theme `additions` list. Other values: `countdown`, `radio`, `blog`, `santaHat`. | matched |
+| `clientTags` | on | Reports Solar Tweaks to the ClientTag server (`server`, default `https://clienttags.fluffykiwi.net`) and puts the Solar Tweaks logo tag on players around you who report it, in the tab list and Lunar nametags. Lunar's own tag is left alone. | matched (tab list + nametag + font) |
+| `privacy.blockCrashReports` | on | Lunar's Sentry crash reporter never starts, so crashes, breadcrumbs and log attachments are not sent. | matched (Genesis jar, bakes) |
+| `privacy.blockAnalytics` | on | Lunar's analytics client (`analytics.lunarclientprod.com`) is pointed at a closed local port, so its events never leave the PC. | matched (`lunar.jar`, bakes) |
+| `debug` | off | Logs every transform, not just the first one | – |
+
+"Matched" means the offline harness found exactly one target class for that tweak in `lunar.jar` and in
+all 22 Genesis bake caches on this PC (several Lunar builds with different obfuscation). Every changed
+method passed the ASM verifier. All six target classes were also loaded into an isolated JVM loader with
+the agent attached and passed HotSpot's own link-time bytecode verification. No `<clinit>` or game code
+was run.
+
+
+### Custom logo
+
+`make-logo.ps1` writes a logo pack into `overrides/` from one image:
+
+```
+powershell -ExecutionPolicy Bypass -File .\make-logo.ps1 -Image C:\path\my-logo.png
+powershell -ExecutionPolicy Bypass -File .\make-logo.ps1 -Image my-logo.png -Wordmark my-banner.png
+powershell -ExecutionPolicy Bypass -File .\make-logo.ps1 -Remove
+```
+
+It writes every size Lunar uses, without stretching: `logo/logo-*.png`, the animated main-menu logo
+and its holiday variants, the 22px icon, and the two SVGs (your image embedded). Lunar's star
+animation frames are blanked unless you pass `-KeepStars`. The wide "logo + Lunar Client" banners
+are only replaced if you pass `-Wordmark`. Any other file can be replaced by hand: put it at
+`overrides/assets/<same path as inside lunar.jar>`.
+
+### In-game overlay assets
+
+`overrides/assets/lunar` now also carries the changed visual assets from the
+`Solar_Tweaks_Overlay` pack (`Overlay For ST [Icons]`, by redefault#4883): red-tinted menu
+backgrounds, the re-coloured icon sheet and red/white icon and logo variants. The pack's
+`assets/lunar/lang/lunar/en_US.json` was deliberately **not** imported: it renames several Lunar
+features to cheat names, which is outside this project's cosmetic scope. The pack has no licence
+file; it is included here with the author's permission. The pack only covers
+Lunar's `assets/lunar/...` files; the modern web menu's own `/assets/bg.png` background and the
+`menu.js` logo (`/assets/solar/logo.png`) are separate and were not replaced (the main-menu logo
+is still the white Solar logo).
+
+`import-overlay.ps1` repeats that import for this or another pack:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\import-overlay.ps1 -Zip "C:\path\pack.zip"
+powershell -ExecutionPolicy Bypass -File .\import-overlay.ps1 -Zip "C:\path\pack.zip" -ListOnly
+```
+
+It writes only files that are under `assets/`, exist in the current `lunar.jar`, differ
+(pixel-wise for PNGs) from Lunar's own copy, and are not under `assets/lunar/lang/` (unless you pass
+`-IncludeLanguage`). Existing files at those paths are replaced. PNGs whose dimensions differ from
+Lunar's are fitted to Lunar's dimensions: this pack had 480×480 backgrounds, one 128×128 animated
+logo, a 32×32 24px logo, a 52×52 50px icon and one empty/wrong-size cart image; the empty cart
+image is skipped. Nothing outside `overrides/` is changed.
+
+Some of the logo files are now the pack's versions. Running `make-logo.ps1` again restores the
+generated logo set; `make-logo.ps1 -Remove` removes the logo files it manages (including the
+overwritten ones). `overrides/menu.js` now uses the pack's red, `#e74c3c`, as `ACCENT`; change it
+in the launcher's **Customize → Menu accent** if you prefer another colour or Lunar's blue.
+
+### Clientmetics capes
+
+`clientmeticsCapes` (on by default) shows the capes uploaded to the Clientmetics server
+(`server`, default `https://clientmetics.fluffykiwi.net`) on the players it says wear them, your
+own included. It shows only that server's own capes, no other client's.
+- **Sign-in:** Solar signs in the way the Clientmetics mod does, with a Mojang session join made
+  through the game's own session service. The access token goes only to Mojang; the Clientmetics
+  server gets your name and a random server id.
+- **Lookups:** players are looked up every 10 seconds while they're rendered (and a few seconds
+  after a new one appears). PNGs are checked against the SHA-256 the server gives.
+- **Drawing:** animated capes play at their fps, and recolourable capes show in their uploaded
+  colours. A Clientmetics cape is shown instead of a Lunar cloak, as in the mod. A Lunar cloak that
+  Lunar draws with its own renderer may still win.
+- **Engine scope:** the engine now also touches two Minecraft classes, `LayerCape` and
+  `AbstractClientPlayer` (their cape lookups only).
+- **Log:** problems are logged once each as `[SolarEngine] clientmeticsCapes: ...`.
+- **Picking a cape:** in Lunar's locker, the **Cloaks** list ends with a card for each cape the
+  server lets you wear, marked with the Clientmetics icon, with a preview (animated ones play). Click one to
+  wear it and click it again to take it off. A cape's variants share its card, as in the mod's
+  wardrobe: the dots at its top right pick which one the card shows (and you wear, if you wear
+  that cape). A pick goes to the server with the next sync, within
+  about 3 seconds, the same way the mod's wardrobe sets it, and it is drawn instead of any Lunar
+  cloak. The engine gives the list component in Lunar's UI script a small hook as the file is
+  served (`SolarHooks.solar$script`). If that hook can't be placed after a Lunar update, a
+  **Clientmetics capes** button (bottom left) appears instead. The cards live in `overrides/menu.js` and talks to the engine through
+  `/solar/clientmetics/...` paths in Lunar's web UI, so it needs both `clientmeticsCapes` and
+  `assetOverrides` on. Recolours and 3D items aren't in it.
+
+### Solar Tweaks client tag
+
+`clientTags` (on by default) tells the ClientTag server (`server`, default
+`https://clienttags.fluffykiwi.net`) that you're on Solar Tweaks, and looks up the players around
+you there, so other Solar Tweaks users and ClientTag users see the Solar Tweaks tag.
+- **Sign-in:** same as the ClientTag mod: a Mojang session join made through the game's own session
+  service, then `POST /v1/login`. The access token goes only to Mojang; the server gets your name
+  and a random server id.
+- **Reporting:** `POST /v1/sync` every 30 seconds and a few seconds after a new player appears,
+  with `clients: ["solartweaks"]`; ClientTag then shows our Solar Tweaks icon in place of the
+  Lunar one. It stays present while the tab list or a nametag is on
+  screen, and leaves the server after a minute without either (the server also expires it after
+  90 seconds).
+- **Lookups:** only players already in the tab list or near you are sent, and their answers are
+  replaced whenever the player list changes. `/v1/leave` is sent when the game closes.
+- **Drawing:** tagged names get the Solar Tweaks logo in front, in the tab list and in Lunar's
+  nametags. The logo comes from the project's `branding/solar-logo-white.png` (the same image is
+  compiled into the agent as `solar-tweaks.png`) and is drawn as a font glyph, tinted with the
+  current text colour; the tag string makes that Solar Tweaks red. Lunar's own tag is left alone.
+  The hooks are in `GuiPlayerTabOverlay.getPlayerName`,
+  `EntityLivingBase.bridge$getDisplayNameComponent`, and `FontRenderer.renderChar` /
+  `getCharWidthFloat`; the engine now also touches those Minecraft classes.
+- **Log:** problems are logged once each as `[SolarEngine] clientTags: ...`.
+
+The ClientTag server and mod need the matching `solartweaks` client id (the ClientTag repo's side
+of this change); until that server is redeployed it drops the id, so other users won't see the tag.
+
+### Solar Tweaks logo (installed)
+
+`branding/` holds the Solar Tweaks logo rendered from the launcher's `logo.svg` (GPL-3, same
+project): `solar-logo-white.png` (in use) and `solar-logo-red.png` (original colours).
+- In-game textures: `make-logo.ps1 -Image branding/solar-logo-white.png` (already run).
+- Main-menu logo: Lunar's page builds it into its own code as an inline SVG, so `menu.js` swaps
+  it for `overrides/assets/solar/logo.png` (setting `LOGO`) and hides the star layers. If that
+  file is missing, Lunar's logo comes back.
+- To go back to the red version, copy `solar-logo-red.png` over `overrides/assets/solar/logo.png`
+  and re-run `make-logo.ps1` with it.
+
+### Main menu cleanup
+
+- `mainMenu.hideButtons` / `hideCards` (above) remove the Store and Discover buttons, the icon
+  buttons, and the Join Discord / Advent Calendar / Wrapped cards.
+- `metadata` removes blog/news tiles, advertised servers and the store badge. `removePromotions`
+  stops promotion pop-ups.
+- `overrides/menu.js` hides the coins pill, the gifts pill and the Gift Gauntlet (with its podium).
+  No Java switch controls these, so the script finds them by their text (the coins pill by its gold
+  colour). Each one can be switched off at the top of the file.
+- The same file has optional cosmetic settings at the top: `HIDE.promoBadges` hides small
+  NEW/SALE/% OFF tags, `HIDE.lunarPlus` hides "Get/Upgrade to Lunar+" upsells, `ACCENT` recolours
+  Lunar's sky-blue accent palette (default Solar red `#e74c3c`; set it to `null` for Lunar's blue), and
+  `BACKGROUND` swaps the main-menu background for an image served from `overrides/assets/...`
+  (set it to `null` for Lunar's own background; a missing image falls back automatically).
+  The launcher's **Customize → Menu accent** colour picker edits `ACCENT` for you (or sets it to
+  `null` for Lunar blue).
+- The launcher's **Customize** page runs `make-logo.ps1` for you, stores the engine jar and config
+  paths, and can apply config presets or import/export `config.json`.
+- `menu.js` also re-centres the logo and buttons (`STACK_CENTER`, where the middle of the
+  group sits as a fraction of the window height; 0.5 is dead centre). Lunar positions them as if
+  the removed cards were still underneath. Set it to `null` to keep Lunar's position.
+- `menu.js` shows "Solar Tweaks Reborn" wherever Lunar's web UI says "Lunar Client" (the menu
+  footer, pause and settings screens). Change `BRAND` at the top of the file, or set it to `""`
+  to keep Lunar's name.
+- `overrides/menu.css` is for any extra CSS you want.
+
+In `verify.ps1` output, each tweak only appears in the archive that holds its class: `assetOverrides`
+matches in the Genesis jar, while `assetOverridesUi` and `menuCss` match in `lunar.jar`. A `NO MATCH`
+next to an archive that doesn't hold the class is normal. A tweak is broken only if it has
+`MATCHED` nowhere.
+
+## Not carried over from the original engine
+
+Dropped on purpose (out of scope: these give an advantage, mislead servers or anticheat, bypass
+authentication, or phone home):
+
+- **FPS Spoof**: misreports FPS.
+- **Allow Cracked Accounts**: bypasses authentication.
+- **Privacy** (blocked Lunar's process-list / hosts-file reports): this disables part of Lunar's
+  anti-cheat telemetry.
+- **Metadata "Remove Mod Bans (Freelook)" / Remove Forced Mod Settings / Remove Forced Client Settings**:
+  these evade restrictions that servers request (for example Freelook bans).
+- **Remove Fake Level Head**: exposes nicked players on Hypixel, which is an information advantage.
+- **Client brand rewrite** (`ClientBrandRetriever` → "solartweaks..."): changes what servers are told.
+- **Launch telemetry** to `server.solartweaks.com`. That domain is dead and now serves a parking/ad page.
+- Websocket URL override and Cape System (redirect Lunar's asset/cosmetic traffic to third-party servers),
+  server-notification hook, custom commands, packet debug: not cosmetic, or relied on game→agent callbacks.
+
+Not ported because modern Lunar changed:
+
+- **Discord Rich Presence**: modern Lunar no longer runs Discord IPC in the game JVM; the launcher
+  handles it (launcher setting `discordRichPresence`).
+- **Change Mod Text (FPS/CPS/Reach/AutoGG/LevelHead)** and **Toggle Sprint text**: these are now localisation
+  keys resolved through `lunar-lang.jar`. Swapping the keys would break the lookup, so they were not ported.
+- **Nick hider text**: Lunar now has its own "ownName" setting for this.
+- **Hurt camera multiplier**: Lunar now has its own hurt-shake intensity setting.
+- **Cloth cloaks**: cloth is now a per-cosmetic setting, and the old Lunar+ gate was not found.
+- No dedicated Lunar+ upsell nag was found beyond the metadata `storeBadge` and promotion pushes.
+
+## Risks and caveats
+
+- **Lunar updates can break matchers.** The matchers use strings, concat recipes and method descriptors,
+  not obfuscated names, so they already work across several builds. After an update, run
+  `verify.ps1`. Any `NO MATCH` means that tweak silently does nothing. The game still runs, because a
+  tweak that doesn't match is simply skipped and transform errors leave the class untouched.
+- **Not tested in a live game.** No game was launched, so the visible effect of each tweak has not been
+  confirmed in-game. In particular, it is unconfirmed that hiding blog posts, pinned servers or star
+  servers leaves an empty space rather than a placeholder, and that the profile-cap change also covers
+  importing profiles.
+- **Lunar ToS / integrity.** Lunar's terms prohibit modifying the client. Using any agent is at your
+  own risk and could in principle get your Lunar account (cosmetics) actioned. No integrity or
+  `-javaagent` detection was found in the current jars. One class reads JVM input arguments, but only to
+  build its GC diagnostic log. However, Lunar can add detection at any time, and your JVM arguments,
+  including the `-javaagent` path, may appear in crash reports or diagnostics sent to Lunar. None of
+  the remaining tweaks change what servers see.
+- The agent only rewrites constants or replaces small method bodies. It never loads game classes while
+  transforming and never calls back into its own code from game code. Its bundled ASM, Kotlin and
+  kotlinx libraries are relocated, so they cannot clash with Genesis's ASM or a Fabric mod's Kotlin.
+
+## Re-checking / rebuilding
+
+```powershell
+# offline check against your current install (latest bake cache + lunar.jar)
+powershell -ExecutionPolicy Bypass -File .\verify.ps1            # add -AllCaches for every cache
+# rebuild from source
+cd engine; $env:JAVA_HOME='<path to a JDK 17>'; .\gradlew.bat :agent:shadowJar
+# the installer (engine + launcher + setup exe) into dist\
+powershell -ExecutionPolicy Bypass -File .\installer\build-installer.ps1 -Version 1.0.0 -JavaHome <path to a JDK 17>
+```
+
+License: GPL-3.0 (see `engine/LICENSE.md`). This is a modified version of Solar Engine.
+The changes are listed in the git history of branch `modern-lunar`.

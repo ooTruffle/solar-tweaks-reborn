@@ -57,7 +57,9 @@ public final class ClientmeticsCapes {
     private static final Map<UUID, Long> seen = new ConcurrentHashMap<>();
     private static final Map<UUID, Cape> capes = new ConcurrentHashMap<>();
     private static final Map<String, Frames> images = new ConcurrentHashMap<>();
-    private static final Map<String, Boolean> failed = new ConcurrentHashMap<>();
+    /** Cape hashes whose download failed, and when: tried again after FAILED_RETRY_MS. */
+    private static final Map<String, Long> failed = new ConcurrentHashMap<>();
+    private static final long FAILED_RETRY_MS = 30_000;
     private static final Map<String, Boolean> downloading = new ConcurrentHashMap<>();
 
     // Locker panel (see web()): what the last sync said we may wear, and a pick to send.
@@ -104,6 +106,14 @@ public final class ClientmeticsCapes {
             Cape cape = capes.get(uuid);
             if (cape == null) return null;
             Frames frames = images.get(cape.hash);
+            if (frames == null && previews.containsKey(cape.hash)) {
+                try {
+                    frames = decode(previews.get(cape.hash));
+                    images.put(cape.hash, frames);
+                } catch (Exception e) {
+                    frames = null;
+                }
+            }
             if (frames == null) {
                 fetch(cape);
                 return null;
@@ -198,19 +208,45 @@ public final class ClientmeticsCapes {
             }
         }
         Cape own = Cape.parse(root.get("cape"));
-        if (self != null && own != null) next.put(self, own);
-        if (self != null && own == null) capes.remove(self);
-        ownId = own == null ? null : own.id;
+        if (picked != null) pick.compareAndSet(picked, null);
+        // A pick made while this sync was out isn't in its answer: keep showing that pick.
+        boolean newer = pick.get() != null;
+        if (newer) {
+            next.remove(self);
+        } else {
+            if (self != null && own != null) next.put(self, own);
+            if (self != null && own == null) capes.remove(self);
+            ownId = own == null ? null : own.id;
+        }
         List<Map<?, ?>> avail = new ArrayList<>();
         if (root.get("available") instanceof List) {
             for (Object o : (List<?>) root.get("available")) if (Cape.parse(o) != null) avail.add((Map<?, ?>) o);
         }
         available = avail;
         synced = true;
-        if (picked != null) pick.compareAndSet(picked, null);
         // Answers cover the players asked about: drop capes of players who no longer wear one.
-        for (UUID uuid : lookup) if (!next.containsKey(uuid)) capes.remove(uuid);
+        for (UUID uuid : lookup) if (!next.containsKey(uuid) && !(newer && uuid.equals(self))) capes.remove(uuid);
         capes.putAll(next);
+    }
+
+    /**
+     * Shows a locker pick on our own player straight away, before the server has it; the next
+     * sync's answer confirms it (or, if the server refused, puts back what it says we wear).
+     */
+    private static void wearLocally(String id) {
+        UUID me = self;
+        if (me == null) return;
+        if (id.isEmpty()) {
+            capes.remove(me);
+            ownId = null;
+            return;
+        }
+        Map<?, ?> m = findAvailable(id);
+        Cape cape = m == null ? null : Cape.parse(m);
+        if (cape == null) return;
+        capes.put(me, cape);
+        ownId = cape.id;
+        if (!images.containsKey(cape.hash) && !previews.containsKey(cape.hash)) fetch(cape);
     }
 
     private static boolean loggedIn() throws Exception {
@@ -247,13 +283,21 @@ public final class ClientmeticsCapes {
         }
     }
 
+    private static boolean recentlyFailed(String hash) {
+        Long at = failed.get(hash);
+        if (at == null) return false;
+        if (System.currentTimeMillis() - at < FAILED_RETRY_MS) return true;
+        failed.remove(hash, at);
+        return false;
+    }
+
     private static void fetch(Cape cape) {
-        if (failed.containsKey(cape.hash) || downloading.putIfAbsent(cape.hash, Boolean.TRUE) != null) return;
+        if (recentlyFailed(cape.hash) || downloading.putIfAbsent(cape.hash, Boolean.TRUE) != null) return;
         Thread t = new Thread(() -> {
             try {
                 images.put(cape.hash, download(cape));
             } catch (Throwable e) {
-                failed.put(cape.hash, Boolean.TRUE);
+                failed.put(cape.hash, System.currentTimeMillis());
                 once("cape " + cape.id, e);
             } finally {
                 downloading.remove(cape.hash);
@@ -264,10 +308,18 @@ public final class ClientmeticsCapes {
     }
 
     private static Frames download(Cape cape) throws Exception {
-        Http r = get("/v1/capes/" + cape.id + ".png");
-        if (r.status != 200) throw new IOException("answered " + r.status);
-        if (!cape.hash.equals(sha256(r.body))) throw new IOException("changed on the server (hash mismatch)");
-        BufferedImage image = javax.imageio.ImageIO.read(new ByteArrayInputStream(r.body));
+        byte[] png = previews.get(cape.hash); // the locker preview may have it already (hash-checked)
+        if (png == null) {
+            Http r = get("/v1/capes/" + cape.id + ".png");
+            if (r.status != 200) throw new IOException("answered " + r.status);
+            if (!cape.hash.equals(sha256(r.body))) throw new IOException("changed on the server (hash mismatch)");
+            png = r.body;
+        }
+        return decode(png);
+    }
+
+    private static Frames decode(byte[] png) throws Exception {
+        BufferedImage image = javax.imageio.ImageIO.read(new ByteArrayInputStream(png));
         if (image == null) throw new IOException("not a PNG");
         int w = image.getWidth();
         int fh = w / 2;
@@ -333,6 +385,7 @@ public final class ClientmeticsCapes {
                 if (!id.isEmpty() && findAvailable(id) == null) return script(cb, "{\"error\":\"not available\"}");
                 pick.set(id);
                 syncSoon = true;
+                wearLocally(id);
                 return script(cb, stateJson());
             }
             if (p.startsWith("cape/") && p.endsWith(".png")) {
@@ -402,7 +455,7 @@ public final class ClientmeticsCapes {
     }
 
     private static void fetchPreview(Cape cape) {
-        if (failed.containsKey(cape.hash) || downloading.putIfAbsent("preview:" + cape.hash, Boolean.TRUE) != null) return;
+        if (recentlyFailed(cape.hash) || downloading.putIfAbsent("preview:" + cape.hash, Boolean.TRUE) != null) return;
         Thread t = new Thread(() -> {
             try {
                 Http r = get("/v1/capes/" + cape.id + ".png");

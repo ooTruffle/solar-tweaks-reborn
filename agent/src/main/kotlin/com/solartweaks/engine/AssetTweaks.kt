@@ -172,7 +172,12 @@ val assetTweaks: List<Tweak> = listOf(
                     c.name.startsWith("com/moonsworth/lunar/client/ui/osr/") &&
                     c.methods.any { m -> m.instructions.any { it is LdcInsnNode && it.cst in menuMatchStrings } }
         },
-        matchMethod = { c, m -> m === c.instanceMethod("provide", "()Lcom/google/gson/JsonElement;") },
+        // provide() and the model's other ()JsonElement method: the home model's provide() just
+        // calls it, and Lunar also pushes updates through it directly. Filtering twice is harmless.
+        matchMethod = { _, m ->
+            m.desc == "()Lcom/google/gson/JsonElement;" && m.access and (ACC_STATIC or ACC_ABSTRACT) == 0 &&
+                    !m.name.startsWith("solar\$")
+        },
         apply = { c, m, cfg ->
             val keys = menuFilterKeys(cfg)
             HookTemplate.installInto(c)

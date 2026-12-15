@@ -61,13 +61,14 @@ private fun String.recipeSafe() = replace("\u0001", "").replace("\u0002", "")
 
 val allTweaks: List<Tweak> = listOf(
     // ---------------------------------------------------------------- window title
-    // Lunar main class ("Starting Lunar Client") has a static ()String method whose
-    // concat recipe is "Lunar Client \u0001" (the arg is "<mc version> (<branch>)").
+    // Lunar's main class has a static ()String method whose concat recipe is
+    // "Lunar Client \u0001" (the arg is "<mc version> (<branch>)"). Lunar moved its
+    // "Starting Lunar Client" log line to another class in v2.23.39, so match on the recipe only.
     Tweak(
         id = "windowTitle",
-        needle = "Starting Lunar Client",
+        needle = "Lunar Client \u0001",
         enabled = { it.modules.windowTitle.isEnabled },
-        matchClass = { it.hasString("Starting Lunar Client") },
+        matchClass = { true },
         matchMethod = { _, m ->
             m.isStatic && m.desc == "()Ljava/lang/String;" &&
                     m.concatRecipes().any { (_, r) -> r == "Lunar Client \u0001" }

@@ -106,7 +106,8 @@ final class SolarHooks {
      * Menu UI scripts: gives the page's virtualised grid component (the locker's cosmetic list) a
      * hook, so menu.js can add cards to the list: at the top of the component,
      * {@code props = window.__solarGrid(props, jsx) || props}. Scripts without that component, or
-     * where the shape doesn't match, go out unchanged.
+     * where the shape doesn't match, go out unchanged. Also the sidebar's item counts, shown as
+     * {@code (n)}: {@code window.__solarCount(props)} may say a different number.
      */
     static InputStream solar$script(InputStream in) {
         byte[] b;
@@ -118,14 +119,22 @@ final class SolarHooks {
         try {
             String s = new String(b, "UTF-8");
             if (s.indexOf("hasScrollbarCompensation") < 0) return new ByteArrayInputStream(b);
+            java.util.regex.Matcher c = java.util.regex.Pattern.compile(
+                    "\\[\"\\(\",([\\w$]+)\\.itemCount,\"\\)\"\\]").matcher(s);
+            if (c.find()) {
+                String e = c.group(1);
+                s = s.substring(0, c.start()) + "[\"(\",(function(){try{var solar$n=window.__solarCount&&window.__solarCount(" + e
+                        + ");return solar$n==null?" + e + ".itemCount:solar$n}catch(solar$x){return " + e + ".itemCount}})(),\")\"]"
+                        + s.substring(c.end());
+            }
             java.util.regex.Matcher m = java.util.regex.Pattern.compile(
                     "=([\\w$]+)\\.forwardRef\\(\\(([\\w$]+),[\\w$]+\\)=>\\{(?=const [\\w$]+=\\1\\.useRef\\(null\\),"
                             + "[\\w$]+=\\1\\.useRef\\(\\),\\[[\\w$]+,[\\w$]+\\]=\\1\\.useState\\(\\{width:0,height:0,"
                             + "hasScrollbarCompensation)").matcher(s);
-            if (!m.find()) return new ByteArrayInputStream(b);
+            if (!m.find()) return new ByteArrayInputStream(s.getBytes("UTF-8"));
             java.util.regex.Matcher j = java.util.regex.Pattern.compile(
                     "totalItems===0\\?([\\w$]+)\\.jsx\\(").matcher(s);
-            if (!j.find(m.end()) || j.start() - m.end() > 6000) return new ByteArrayInputStream(b);
+            if (!j.find(m.end()) || j.start() - m.end() > 6000) return new ByteArrayInputStream(s.getBytes("UTF-8"));
             String e = m.group(2);
             String hook = "try{var solar$g=window.__solarGrid&&window.__solarGrid(" + e + "," + j.group(1)
                     + ".jsx);if(solar$g)" + e + "=solar$g}catch(solar$x){}";

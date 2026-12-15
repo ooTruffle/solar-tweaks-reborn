@@ -17,7 +17,7 @@ import org.objectweb.asm.tree.*
 private const val HOOKS = "com/solartweaks/engine/SolarHooks"
 private const val STR = "java/lang/String"
 
-private object HookTemplate {
+internal object HookTemplate {
     private val template: ClassNode by lazy {
         val bytes = HookTemplate::class.java.classLoader
             .getResourceAsStream("$HOOKS.class")!!.use { it.readBytes() }

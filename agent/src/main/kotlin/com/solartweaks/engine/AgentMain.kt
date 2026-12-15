@@ -22,6 +22,10 @@ object AgentMain {
         val config = loadConfig(configFile)
         println("[SolarEngine] Configuration: $config")
 
+        if (config.modules.clientTags.isEnabled) {
+            ClientTags.configure(config.modules.clientTags.server, version)
+        }
+
         val engine = Engine(config)
         val seen = ConcurrentHashMap.newKeySet<String>()
 

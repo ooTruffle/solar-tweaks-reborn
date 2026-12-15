@@ -175,7 +175,7 @@ val allTweaks: List<Tweak> = listOf(
         matchMethod = { _, m -> m.desc == "(Lcom/lunarclient/gameipc/promotion/v1/PendingPromotionUpdatePush;)V" },
         apply = { _, m, _ -> m.stubVoid(); "pending-promotion push handler -> no-op" }
     ),
-) + assetTweaks + privacyTweaks
+) + assetTweaks + privacyTweaks + clientTagTweaks + lunarLogoTweaks
 
 private fun profileCapSites(m: MethodNode): List<IntInsnNode> =
     m.instructions.filterIsInstance<IntInsnNode>().filter { insn ->

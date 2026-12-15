@@ -12,6 +12,10 @@ val targetPrefixes = listOf("com/moonsworth/", "com/lunarclient/", "lunar/")
 val targetClasses = setOf(
     "net/minecraft/client/renderer/entity/layers/LayerCape",
     "net/minecraft/client/entity/AbstractClientPlayer",
+    "net/minecraft/client/gui/GuiPlayerTabOverlay", // clientTagsTab
+    "net/minecraft/entity/EntityLivingBase",         // clientTagsNametag
+    "net/minecraft/client/gui/FontRenderer",         // clientTagsFontDraw/Width
+    "net/minecraft/client/renderer/entity/RendererLivingEntity", // solarNametagLogo
     "io/sentry/Sentry" // privacy.blockCrashReports
 )
 

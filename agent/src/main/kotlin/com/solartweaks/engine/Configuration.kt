@@ -48,10 +48,11 @@ data class Modules(
     val removeMousePopup: Toggle = Toggle(true),
     val removeProfilesCap: Toggle = Toggle(true),
     val lunarOverlays: Toggle = Toggle(false),
-    val removePromotions: Toggle = Toggle(false),
+    val removePromotions: Toggle = Toggle(true),
     val assetOverrides: AssetOverrides = AssetOverrides(),
     val mainMenu: MainMenu = MainMenu(),
     val clientmeticsCapes: ClientmeticsCapesModule = ClientmeticsCapesModule(),
+    val clientTags: ClientTagsModule = ClientTagsModule(),
     val privacy: Privacy = Privacy()
 )
 
@@ -73,6 +74,18 @@ data class ClientmeticsCapesModule(
      * instead of a Lunar cloak, as in the mod.
      */
     val server: String = "https://clientmetics.fluffykiwi.net",
+    val isEnabled: Boolean = true
+)
+
+@Serializable
+data class ClientTagsModule(
+    /**
+     * Reports this client to the ClientTag server (the one the ClientTag mod uses) and looks up
+     * the players around you there, so other Solar Tweaks users and ClientTag users see a Solar
+     * Tweaks tag. Signs in with the game's own Mojang session join, like the ClientTag mod does,
+     * and only looks up players already on your screen.
+     */
+    val server: String = "https://clienttags.fluffykiwi.net",
     val isEnabled: Boolean = true
 )
 
@@ -114,11 +127,11 @@ data class Toggle(val isEnabled: Boolean = false)
 @Serializable
 data class WindowTitle(
     /** The new window title. */
-    val title: String = "Lunar Client",
+    val title: String = "Solar Tweaks Reborn",
     /** Keep Lunar's " <minecraft version> (<branch>)" suffix after the custom title. */
     val keepMinecraftVersion: Boolean = true,
     /** Append " (Solar Engine v...)" to the title. */
-    val showEngineVersion: Boolean = false,
+    val showEngineVersion: Boolean = true,
     val isEnabled: Boolean = true
 )
 

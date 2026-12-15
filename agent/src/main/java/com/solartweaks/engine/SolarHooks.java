@@ -268,6 +268,135 @@ final class SolarHooks {
         }
     }
 
+    /** LunarLogoSwap's label/logo/tint, found once through the system class loader. */
+    static java.lang.reflect.Method solar$llLabel;
+    static java.lang.reflect.Method solar$llLogo;
+    static java.lang.reflect.Method solar$llTint;
+    static boolean solar$llOff;
+
+    static void solar$llFind() throws Exception {
+        if (solar$llTint != null) return;
+        Class<?> c = Class.forName("com.solartweaks.engine.LunarLogoSwap", true, ClassLoader.getSystemClassLoader());
+        solar$llLabel = c.getMethod("label", Object.class);
+        solar$llLogo = c.getMethod("logo", Object.class);
+        solar$llTint = c.getMethod("tint", int.class);
+    }
+
+    /** Nametag label hook: the entity whose label (and Lunar logo) is drawn next. */
+    static void solar$tagLabel(Object entity) {
+        if (solar$llOff) return;
+        try {
+            solar$llFind();
+            solar$llLabel.invoke(null, entity);
+        } catch (Throwable t) {
+            solar$llOff = true;
+        }
+    }
+
+    /** Nametag logo hook: Lunar's logo texture, or the Solar Tweaks logo for its players. */
+    static Object solar$tagLogo(Object lunarLogo) {
+        if (solar$llOff) return lunarLogo;
+        try {
+            solar$llFind();
+            Object r = solar$llLogo.invoke(null, lunarLogo);
+            return r == null ? lunarLogo : r;
+        } catch (Throwable t) {
+            solar$llOff = true;
+            return lunarLogo;
+        }
+    }
+
+    /** Nametag logo tint hook: Lunar's colour, or white for the Solar Tweaks logo. */
+    static int solar$tagTint(int argb) {
+        if (solar$llOff) return argb;
+        try {
+            solar$llFind();
+            return ((Integer) solar$llTint.invoke(null, argb)).intValue();
+        } catch (Throwable t) {
+            solar$llOff = true;
+            return argb;
+        }
+    }
+
+    /** ClientTags.name, found once through the system class loader (the agent's). */
+    static java.lang.reflect.Method solar$ctName;
+    static java.lang.reflect.Method solar$ctComponent;
+    static java.lang.reflect.Method solar$ctDrawChar;
+    static java.lang.reflect.Method solar$ctCharWidth;
+    static boolean solar$ctOff;
+
+    /** Prefix a tab-list player name with the Solar Tweaks tag, or return it unchanged. */
+    static String solar$tagName(String name, Object networkInfo) {
+        if (solar$ctOff || name == null) return name;
+        try {
+            java.lang.reflect.Method m = solar$ctName;
+            if (m == null) {
+                Class<?> c = Class.forName("com.solartweaks.engine.ClientTags", true, ClassLoader.getSystemClassLoader());
+                m = c.getMethod("name", String.class, Object.class);
+                solar$ctName = m;
+            }
+            Object r = m.invoke(null, name, networkInfo);
+            return r instanceof String ? (String) r : name;
+        } catch (Throwable t) {
+            solar$ctOff = true;
+            return name;
+        }
+    }
+
+    /** Prefix a Lunar display component with the Solar Tweaks tag, or return it unchanged. */
+    static Object solar$tagComponent(Object component, Object entity) {
+        if (solar$ctOff || component == null) return component;
+        try {
+            java.lang.reflect.Method m = solar$ctComponent;
+            if (m == null) {
+                Class<?> c = Class.forName("com.solartweaks.engine.ClientTags", true, ClassLoader.getSystemClassLoader());
+                m = c.getMethod("componentFor", Object.class, Object.class);
+                solar$ctComponent = m;
+            }
+            Object r = m.invoke(null, component, entity);
+            return r != null ? r : component;
+        } catch (Throwable t) {
+            solar$ctOff = true;
+            return component;
+        }
+    }
+
+    /** Draws the Solar Tweaks logo glyph (FontRenderer.renderChar), or -1 if it isn't ours. */
+    static float solar$tagDrawChar(Object fontRenderer, char c) {
+        if (solar$ctOff) return -1.0F;
+        try {
+            java.lang.reflect.Method m = solar$ctDrawChar;
+            if (m == null) {
+                Class<?> k = Class.forName("com.solartweaks.engine.ClientTags", true, ClassLoader.getSystemClassLoader());
+                m = k.getMethod("drawChar", Object.class, char.class);
+                solar$ctDrawChar = m;
+            }
+            Object r = m.invoke(null, fontRenderer, Character.valueOf(c));
+            return r instanceof Float ? ((Float) r).floatValue() : -1.0F;
+        } catch (Throwable t) {
+            solar$ctOff = true;
+            return -1.0F;
+        }
+    }
+
+    /** Width of the Solar Tweaks logo glyph (FontRenderer.getCharWidthFloat), or -1 if not ours. */
+    static float solar$tagCharWidth(char c) {
+        if (solar$ctOff) return -1.0F;
+        try {
+            java.lang.reflect.Method m = solar$ctCharWidth;
+            if (m == null) {
+                Class<?> k = Class.forName("com.solartweaks.engine.ClientTags", true, ClassLoader.getSystemClassLoader());
+                m = k.getMethod("charWidth", char.class);
+                solar$ctCharWidth = m;
+            }
+            Object r = m.invoke(null, Character.valueOf(c));
+            return r instanceof Float ? ((Float) r).floatValue() : -1.0F;
+        } catch (Throwable t) {
+            solar$ctOff = true;
+            return -1.0F;
+        }
+    }
+
     static byte[] solar$read(InputStream in) throws java.io.IOException {
         try {
             ByteArrayOutputStream out = new ByteArrayOutputStream();

@@ -8,6 +8,12 @@ import org.objectweb.asm.tree.MethodNode
 /** Package prefixes (internal names) of classes we are willing to touch. */
 val targetPrefixes = listOf("com/moonsworth/", "com/lunarclient/", "lunar/")
 
+/** Single Minecraft classes we touch (exact internal names): the cape lookups, for Clientmetics capes. */
+val targetClasses = setOf(
+    "net/minecraft/client/renderer/entity/layers/LayerCape",
+    "net/minecraft/client/entity/AbstractClientPlayer"
+)
+
 data class Applied(val tweak: String, val className: String, val method: String, val detail: String)
 
 class TransformResult(val bytes: ByteArray, val applied: List<Applied>, val node: ClassNode)
@@ -21,7 +27,7 @@ class Engine(private val config: Configuration, tweaks: List<Tweak> = allTweaks)
 
     fun transform(className: String?, buffer: ByteArray): TransformResult? {
         if (className == null || active.isEmpty()) return null
-        if (targetPrefixes.none { className.startsWith(it) }) return null
+        if (targetPrefixes.none { className.startsWith(it) } && className !in targetClasses) return null
 
         val candidates = active.filter { indexOf(buffer, it.needleBytes) >= 0 }
         if (candidates.isEmpty()) return null

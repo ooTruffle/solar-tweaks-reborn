@@ -50,7 +50,20 @@ data class Modules(
     val lunarOverlays: Toggle = Toggle(false),
     val removePromotions: Toggle = Toggle(false),
     val assetOverrides: AssetOverrides = AssetOverrides(),
-    val mainMenu: MainMenu = MainMenu()
+    val mainMenu: MainMenu = MainMenu(),
+    val clientmeticsCapes: ClientmeticsCapesModule = ClientmeticsCapesModule()
+)
+
+@Serializable
+data class ClientmeticsCapesModule(
+    /**
+     * Shows the capes uploaded to a Clientmetics server on the players it says wear them (only that
+     * server's own capes). Signs in to it with the game's own Mojang session, as the Clientmetics
+     * mod does, and looks up the players around you every 10 seconds. A Clientmetics cape is shown
+     * instead of a Lunar cloak, as in the mod.
+     */
+    val server: String = "https://clientmetics.fluffykiwi.net",
+    val isEnabled: Boolean = true
 )
 
 @Serializable

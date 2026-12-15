@@ -18,16 +18,27 @@ private const val HOOKS = "com/solartweaks/engine/SolarHooks"
 private const val STR = "java/lang/String"
 
 private object HookTemplate {
-    private val methods: List<MethodNode> by lazy {
+    private val template: ClassNode by lazy {
         val bytes = HookTemplate::class.java.classLoader
             .getResourceAsStream("$HOOKS.class")!!.use { it.readBytes() }
-        ClassNode().also { ClassReader(bytes).accept(it, 0) }.methods.filter { it.name.startsWith("solar\$") }
+        ClassNode().also { ClassReader(bytes).accept(it, 0) }
+    }
+    private val methods: List<MethodNode> by lazy { template.methods.filter { it.name.startsWith("solar\$") } }
+    private val fields: List<FieldNode> by lazy {
+        template.fields.filter { it.name.startsWith("solar\$") && it.access and ACC_STATIC != 0 }
     }
 
-    /** Copy every solar$ helper into [target] once, rewriting calls between helpers to the new owner. */
+    /**
+     * Copy every solar$ helper (and solar$ static field) into [target] once, rewriting calls and
+     * field accesses between helpers to the new owner.
+     */
     @Synchronized
     fun installInto(target: ClassNode) {
         if (target.methods.any { it.name == "solar\$file" }) return
+        for (f in fields) {
+            target.fields.add(FieldNode(ACC_PRIVATE or ACC_STATIC or ACC_SYNTHETIC or (f.access and ACC_VOLATILE),
+                f.name, f.desc, null, null))
+        }
         for (m in methods) {
             val copy = MethodNode(
                 ACC_PRIVATE or ACC_STATIC or ACC_SYNTHETIC, m.name, m.desc, null,
@@ -36,6 +47,9 @@ private object HookTemplate {
             m.accept(object : MethodVisitor(ASM9, copy) {
                 override fun visitMethodInsn(op: Int, owner: String?, name: String?, desc: String?, itf: Boolean) =
                     super.visitMethodInsn(op, if (owner == HOOKS) target.name else owner, name, desc, itf)
+
+                override fun visitFieldInsn(op: Int, owner: String?, name: String?, desc: String?) =
+                    super.visitFieldInsn(op, if (owner == HOOKS) target.name else owner, name, desc)
             })
             target.methods.add(copy)
         }
@@ -223,7 +237,53 @@ val assetTweaks: List<Tweak> = listOf(
             if (returns.isEmpty()) null else "filters ${found} out of the menu JSON"
         }
     ),
+
+    // ------------------------------------------------ Clientmetics server capes
+    // Lunar's cape layer looks the texture up through its own redirect (a Lunar cloak if the player
+    // has one, else AbstractClientPlayer.getLocationCape()). A Clientmetics cape goes first in both,
+    // as in the Clientmetics mod, where the server's cape beats every client's.
+    Tweak(
+        id = "clientmeticsCapes",
+        needle = "lunar\$getLocationCape",
+        enabled = { it.modules.clientmeticsCapes.isEnabled },
+        matchClass = { c -> c.name == "net/minecraft/client/renderer/entity/layers/LayerCape" },
+        matchMethod = { _, m ->
+            m.desc == "(L$ACP;)L$RL;" && !m.isStaticMethod && !m.isAbstractMethod && "getLocationCape" in m.name
+        },
+        apply = { c, m, cfg -> capeHook(c, m, cfg, playerSlot = 1) }
+    ),
+    Tweak(
+        id = "clientmeticsCapesVanilla",
+        needle = "getLocationCape",
+        enabled = { it.modules.clientmeticsCapes.isEnabled },
+        matchClass = { c -> c.name == ACP },
+        matchMethod = { c, m -> m === c.instanceMethod("getLocationCape", "()L$RL;") },
+        apply = { c, m, cfg -> capeHook(c, m, cfg, playerSlot = 0) }
+    ),
 )
+
+private const val ACP = "net/minecraft/client/entity/AbstractClientPlayer"
+private const val RL = "net/minecraft/util/ResourceLocation"
+
+/** if ((r = solar$cmcape(player)) != null) return (ResourceLocation) r; — then the original code. */
+private fun capeHook(c: ClassNode, m: MethodNode, cfg: Configuration, playerSlot: Int): String {
+    ClientmeticsCapes.configure(cfg.modules.clientmeticsCapes.server, version)
+    HookTemplate.installInto(c)
+    val skip = LabelNode()
+    val locals: Array<Any> = if (playerSlot == 0) arrayOf(c.name) else arrayOf(c.name, ACP)
+    m.prepend(InsnList().apply {
+        add(VarInsnNode(ALOAD, playerSlot))
+        add(MethodInsnNode(INVOKESTATIC, c.name, "solar\$cmcape", "(Ljava/lang/Object;)Ljava/lang/Object;", false))
+        add(InsnNode(DUP))
+        add(JumpInsnNode(IFNULL, skip))
+        add(TypeInsnNode(CHECKCAST, RL))
+        add(InsnNode(ARETURN))
+        add(skip)
+        add(FrameNode(F_FULL, locals.size, locals, 1, arrayOf("java/lang/Object")))
+        add(InsnNode(POP))
+    })
+    return "Clientmetics capes from ${cfg.modules.clientmeticsCapes.server} go first"
+}
 
 /** Lang keys / home additions to filter out of menu JSON, from the config. */
 private fun menuFilterKeys(cfg: Configuration): List<String> {

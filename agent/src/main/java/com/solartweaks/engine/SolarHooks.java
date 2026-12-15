@@ -165,6 +165,30 @@ final class SolarHooks {
         return false;
     }
 
+    /** ClientmeticsCapes.capeFor, found once through the system class loader (the agent's). */
+    static java.lang.reflect.Method solar$cmCapeFor;
+    static boolean solar$cmOff;
+
+    /**
+     * The Clientmetics cape texture for a player (a ResourceLocation), or null. Never throws: any
+     * problem turns the lookup off for the session and the game's own cape logic carries on.
+     */
+    static Object solar$cmcape(Object player) {
+        if (solar$cmOff) return null;
+        try {
+            java.lang.reflect.Method m = solar$cmCapeFor;
+            if (m == null) {
+                Class<?> c = Class.forName("com.solartweaks.engine.ClientmeticsCapes", true, ClassLoader.getSystemClassLoader());
+                m = c.getMethod("capeFor", Object.class);
+                solar$cmCapeFor = m;
+            }
+            return m.invoke(null, player);
+        } catch (Throwable t) {
+            solar$cmOff = true;
+            return null;
+        }
+    }
+
     static byte[] solar$read(InputStream in) throws java.io.IOException {
         try {
             ByteArrayOutputStream out = new ByteArrayOutputStream();

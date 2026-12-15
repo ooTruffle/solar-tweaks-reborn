@@ -73,6 +73,7 @@ final class SolarHooks {
             String p = path.replace('\\', '/');
             int q = p.indexOf('?');
             if (q >= 0) p = p.substring(0, q);
+            if (p.toLowerCase().endsWith(".js")) return solar$script(in);
             if (!p.toLowerCase().endsWith("index.html")) return in;
             File css = new File(dir, "menu.css");
             File js = new File(dir, "menu.js");
@@ -98,6 +99,40 @@ final class SolarHooks {
             return new ByteArrayInputStream(out.getBytes("UTF-8"));
         } catch (Throwable t) {
             return in;
+        }
+    }
+
+    /**
+     * Menu UI scripts: gives the page's virtualised grid component (the locker's cosmetic list) a
+     * hook, so menu.js can add cards to the list: at the top of the component,
+     * {@code props = window.__solarGrid(props, jsx) || props}. Scripts without that component, or
+     * where the shape doesn't match, go out unchanged.
+     */
+    static InputStream solar$script(InputStream in) {
+        byte[] b;
+        try {
+            b = solar$read(in);
+        } catch (Throwable t) {
+            return in;
+        }
+        try {
+            String s = new String(b, "UTF-8");
+            if (s.indexOf("hasScrollbarCompensation") < 0) return new ByteArrayInputStream(b);
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile(
+                    "=([\\w$]+)\\.forwardRef\\(\\(([\\w$]+),[\\w$]+\\)=>\\{(?=const [\\w$]+=\\1\\.useRef\\(null\\),"
+                            + "[\\w$]+=\\1\\.useRef\\(\\),\\[[\\w$]+,[\\w$]+\\]=\\1\\.useState\\(\\{width:0,height:0,"
+                            + "hasScrollbarCompensation)").matcher(s);
+            if (!m.find()) return new ByteArrayInputStream(b);
+            java.util.regex.Matcher j = java.util.regex.Pattern.compile(
+                    "totalItems===0\\?([\\w$]+)\\.jsx\\(").matcher(s);
+            if (!j.find(m.end()) || j.start() - m.end() > 6000) return new ByteArrayInputStream(b);
+            String e = m.group(2);
+            String hook = "try{var solar$g=window.__solarGrid&&window.__solarGrid(" + e + "," + j.group(1)
+                    + ".jsx);if(solar$g)" + e + "=solar$g}catch(solar$x){}";
+            String out = s.substring(0, m.end()) + hook + s.substring(m.end());
+            return new ByteArrayInputStream(out.getBytes("UTF-8"));
+        } catch (Throwable t) {
+            return new ByteArrayInputStream(b);
         }
     }
 

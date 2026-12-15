@@ -3,7 +3,19 @@
 param([switch]$Remove)
 
 $cfg = Join-Path $env:USERPROFILE '.lunarclient\settings\launcher.json'
-$here = $PSScriptRoot -replace '\\', '/'
+# The Lunar launcher splits its JVM arguments on spaces, so a folder such as
+# "...\Programs\Solar Tweaks Reborn" is passed by its Windows short name (no spaces).
+$here = $PSScriptRoot
+if ($here -match '\s') {
+    try { $here = (New-Object -ComObject Scripting.FileSystemObject).GetFolder($PSScriptRoot).ShortPath } catch { }
+}
+if ($here -match '\s') {
+    Write-Host "This folder's path has spaces and the drive has no short names for it:" -ForegroundColor Red
+    Write-Host "  $PSScriptRoot"
+    Write-Host "Move it to a folder without spaces, then run this again."
+    exit 1
+}
+$here = $here -replace '\\', '/'
 $agent = "-javaagent:$here/solar-engine-modern.jar=$here/config.json"
 
 $running = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path -like '*lunar*' -and $_.ProcessName -notlike 'java*' }

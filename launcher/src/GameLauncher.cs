@@ -200,6 +200,32 @@ namespace SolarLauncher
 
         const uint CREATE_NO_WINDOW = 0x08000000, CREATE_NEW_PROCESS_GROUP = 0x200, CREATE_UNICODE_ENVIRONMENT = 0x400;
 
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern uint WaitForSingleObject(IntPtr h, uint ms);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool GetExitCodeProcess(IntPtr h, out uint code);
+        const uint SYNCHRONIZE = 0x00100000, PROCESS_QUERY_LIMITED_INFORMATION = 0x1000, INFINITE = 0xFFFFFFFF;
+
+        /// <summary>
+        /// Waits for a running process and returns its exit code, or null if it could not be opened
+        /// (already gone). Process.GetProcessById cannot do this: it only asks Windows for the exit
+        /// code after the process has ended, when Windows no longer hands out a handle to it.
+        /// </summary>
+        public static int? WaitForExitCode(int pid)
+        {
+            IntPtr h = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+            if (h == IntPtr.Zero) return null;
+            try
+            {
+                WaitForSingleObject(h, INFINITE);
+                uint code;
+                return GetExitCodeProcess(h, out code) ? (int?)unchecked((int)code) : null;
+            }
+            finally { CloseHandle(h); }
+        }
+
         /// <summary>
         /// Starts the game detached from this launcher (closing the launcher does not stop the game).
         /// stdout and stderr go straight into logFile through inherited file handles, not pipes.

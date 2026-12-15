@@ -416,7 +416,8 @@ impl App {
             }
             "EXITED" => {
                 if let Ok(v) = serde_json::from_str::<Value>(&p) {
-                    let code = v.get("code").and_then(|x| x.as_i64()).unwrap_or(-1);
+                    // no "code" = the launcher could not read it; that is not a failure
+                    let code = v.get("code").and_then(|x| x.as_i64()).unwrap_or(0);
                     if let Some(c) = v.get("crash").and_then(|x| x.as_str()) {
                         self.last_crash = Some(c.to_string());
                         self.push_log(BAD, format!("Crash report: {c}"));

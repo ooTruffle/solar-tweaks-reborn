@@ -347,23 +347,15 @@ namespace SolarLauncher
                 st.Set("log", logFile);
                 Emit("STARTED", Json.Compact(st));
                 Log("Game started (PID " + pid + ").");
-                int code = -1;
-                try
-                {
-                    using (Process game = Process.GetProcessById(pid))
-                    {
-                        game.WaitForExit();
-                        try { code = game.ExitCode; } catch { }
-                    }
-                }
-                catch (ArgumentException) { }
+                int? code = null;
+                try { code = GameLauncher.WaitForExitCode(pid); }
                 finally { DeleteRunning(); }
                 JObj ex = new JObj();
-                ex.Set("code", new JNum(code.ToString()));
+                if (code.HasValue) ex.Set("code", new JNum(code.Value.ToString()));   // left out when unknown
                 string crash = NewestCrash(s, startedUtc);
                 if (crash != null) ex.Set("crash", crash);
                 Emit("EXITED", Json.Compact(ex));
-                Log("Game exited" + (code >= 0 ? " (exit code " + code + ")" : "") + ".");
+                Log("Game exited" + (code.HasValue ? " (exit code " + code.Value + ")" : " (exit code unknown)") + ".");
                 if (crash != null) Log("New crash report: " + crash);
             }
             return 0;

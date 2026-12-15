@@ -1,0 +1,23 @@
+{
+  "modules": {
+    "windowTitle": {
+      "title": "Solar Tweaks",
+      "keepMinecraftVersion": true,
+      "showEngineVersion": false,
+      "isEnabled": true
+    },
+    "metadata": {
+      "removeBlogPosts": true,
+      "removePinnedServers": true,
+      "removeFeaturedServers": true,
+      "removeStoreBadge": true,
+      "removeAlerts": false,
+      "isEnabled": true
+    },
+    "removeMousePopup": { "isEnabled": true },
+    "removeProfilesCap": { "isEnabled": true },
+    "lunarOverlays": { "isEnabled": false },
+    "removePromotions": { "isEnabled": false }
+  },
+  "debug": false
+}

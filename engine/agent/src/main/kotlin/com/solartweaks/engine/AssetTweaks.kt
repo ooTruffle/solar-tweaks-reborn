@@ -200,35 +200,6 @@ val assetTweaks: List<Tweak> = listOf(
         }
     ),
 
-    // ------------------------------------------------ main menu background
-    // Lunar's menu theme manager (saved as main_menu_theme_manager.json) starts from its default
-    // "lunar" theme, the backgrounds/panorama_0..5 the overlay pack replaces, then switches to the
-    // first seasonal theme whose dates match today (christmas in December, and so on). Its static
-    // (LocalDateTime, Month) picker reads the default theme first (GETSTATIC); every value it
-    // returns is swapped for that one. No new branches, so the method's frames stay valid.
-    Tweak(
-        id = "noSeasonalBackgrounds",
-        needle = "main_menu_theme_manager.json",
-        classFilter = { it.startsWith("com/moonsworth/lunar/client/") },
-        enabled = { it.modules.mainMenu.isEnabled && it.modules.mainMenu.noSeasonalBackgrounds },
-        matchClass = { c -> c.methods.any { m -> m.instructions.any { it is LdcInsnNode && it.cst == "main_menu_theme_manager.json" } } },
-        matchMethod = { _, m ->
-            m.isStaticMethod && m.desc.startsWith("(Ljava/time/LocalDateTime;Ljava/time/Month;)L") &&
-                    (m.instructions.firstOrNull { it.opcode == GETSTATIC } as FieldInsnNode?)?.desc?.startsWith("Lcom/moonsworth/") == true
-        },
-        apply = { _, m, _ ->
-            val def = m.instructions.first { it.opcode == GETSTATIC } as FieldInsnNode
-            val returns = m.instructions.filter { it.opcode == ARETURN }
-            returns.forEach { ret ->
-                m.instructions.insertBefore(ret, InsnList().apply {
-                    add(InsnNode(POP))
-                    add(FieldInsnNode(GETSTATIC, def.owner, def.name, def.desc))
-                })
-            }
-            "menu background -> always ${def.owner.substringAfterLast('/')}.${def.name} (${returns.size} returns)"
-        }
-    ),
-
     // ------------------------------------------------ main menu buttons and home cards
     // Menu models build their state with `JsonElement provide()`, which the page reads. Every
     // button stays registered on the Java side (Lunar looks some of them up by key later, so

@@ -118,6 +118,12 @@ data class MainMenu(
      * countdown, radio, blog, santaHat.
      */
     val hideCards: List<String> = listOf("advent", "discordCta", "wrapped"),
+    /**
+     * Always use the default main-menu background (assets/lunar/backgrounds/panorama_0..5, which
+     * the overlay pack replaces) instead of Lunar's dated seasonal themes (christmas, new_year,
+     * spring, japan, ...).
+     */
+    val noSeasonalBackgrounds: Boolean = true,
     val isEnabled: Boolean = true
 )
 

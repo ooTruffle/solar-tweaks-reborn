@@ -16,7 +16,7 @@ using System.Reflection;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-static class Installer
+static partial class Installer
 {
     const string AppName = "Solar Tweaks Reborn";
     const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\SolarTweaksReborn";
@@ -89,8 +89,14 @@ static class Installer
 
     static void Install(string dir, bool startMenu, bool desktop, Action<string> status)
     {
+        Install(dir, startMenu, desktop, status, null);
+    }
+
+    static void Install(string dir, bool startMenu, bool desktop, Action<string> status, Action<int> progress)
+    {
         dir = Path.GetFullPath(dir);
         if (status == null) status = delegate { };
+        if (progress == null) progress = delegate { };
         if (Directory.Exists(dir) && Directory.GetFileSystemEntries(dir).Length > 0 && !File.Exists(Path.Combine(dir, Marker)))
             throw new IOException(dir + " already holds other files. Pick an empty folder or an earlier Solar Tweaks Reborn install.");
         Directory.CreateDirectory(dir);
@@ -101,8 +107,10 @@ static class Installer
             if (payload == null) throw new InvalidOperationException("This installer has no payload (build it with build-installer.ps1).");
             using (ZipArchive zip = new ZipArchive(payload, ZipArchiveMode.Read))
             {
+                int done = 0, total = Math.Max(1, zip.Entries.Count);
                 foreach (ZipArchiveEntry e in zip.Entries)
                 {
+                    progress(++done * 90 / total);
                     string target = Path.GetFullPath(Path.Combine(dir, e.FullName));
                     if (!target.StartsWith(dir.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)) continue;
                     if (e.FullName.EndsWith("/")) { Directory.CreateDirectory(target); continue; }
@@ -135,9 +143,11 @@ static class Installer
             k.SetValue("EstimatedSize", (int)(FolderSize(dir) / 1024), RegistryValueKind.DWord);
         }
 
+        progress(95);
         status("Adding shortcuts…");
         if (startMenu) Shortcut(StartMenuLink, exe);
         if (desktop) Shortcut(DesktopLink, exe);
+        progress(100);
         status("Installed in " + dir);
     }
 
@@ -201,101 +211,5 @@ static class Installer
         s.IconLocation = target + ",0";
         s.Description = AppName;
         s.Save();
-    }
-
-    sealed class SetupForm : Form
-    {
-        readonly TextBox folder = new TextBox();
-        readonly CheckBox startMenu = new CheckBox();
-        readonly CheckBox desktop = new CheckBox();
-        readonly CheckBox launch = new CheckBox();
-        readonly Button install = new Button();
-        readonly Label status = new Label();
-
-        public SetupForm()
-        {
-            Text = AppName + " " + Version + " setup";
-            FormBorderStyle = FormBorderStyle.FixedDialog;
-            MaximizeBox = false;
-            StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(520, 250);
-            Font = new Font("Segoe UI", 9.5f);
-            try { Icon = Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location); } catch { }
-
-            Label title = new Label();
-            title.Text = "Install " + AppName;
-            title.Font = new Font("Segoe UI Semibold", 14f);
-            title.SetBounds(20, 16, 480, 30);
-            Label note = new Label();
-            note.Text = "Cosmetic and quality-of-life tweaks for Lunar Client. Needs Lunar Client installed and signed in.";
-            note.SetBounds(20, 48, 480, 36);
-
-            Label fl = new Label();
-            fl.Text = "Install folder";
-            fl.SetBounds(20, 92, 480, 20);
-            folder.Text = DefaultDir;
-            folder.SetBounds(20, 114, 390, 26);
-            Button browse = new Button();
-            browse.Text = "Browse…";
-            browse.SetBounds(418, 113, 82, 28);
-            browse.Click += delegate
-            {
-                using (FolderBrowserDialog d = new FolderBrowserDialog())
-                {
-                    d.SelectedPath = folder.Text;
-                    if (d.ShowDialog(this) == DialogResult.OK) folder.Text = Path.Combine(d.SelectedPath, AppName);
-                }
-            };
-
-            startMenu.Text = "Start menu shortcut";
-            startMenu.Checked = true;
-            startMenu.SetBounds(20, 150, 170, 24);
-            desktop.Text = "Desktop shortcut";
-            desktop.Checked = true;
-            desktop.SetBounds(195, 150, 150, 24);
-            launch.Text = "Open when done";
-            launch.Checked = true;
-            launch.SetBounds(350, 150, 150, 24);
-
-            status.SetBounds(20, 205, 360, 24);
-            status.ForeColor = Color.DimGray;
-            install.Text = "Install";
-            install.SetBounds(400, 200, 100, 32);
-            install.Click += delegate { DoInstall(); };
-            AcceptButton = install;
-
-            Controls.AddRange(new Control[] { title, note, fl, folder, browse, startMenu, desktop, launch, status, install });
-        }
-
-        void DoInstall()
-        {
-            install.Enabled = false;
-            UseWaitCursor = true;
-            try
-            {
-                string dir = folder.Text.Trim();
-                Install(dir, startMenu.Checked, desktop.Checked, delegate (string s) { status.Text = s; status.Refresh(); });
-                UseWaitCursor = false;
-                if (launch.Checked)
-                {
-                    string exe = LauncherExe(Path.GetFullPath(dir));
-                    ProcessStartInfo p = new ProcessStartInfo(exe);
-                    p.WorkingDirectory = Path.GetDirectoryName(exe);
-                    Process.Start(p);
-                }
-                else
-                {
-                    MessageBox.Show(this, AppName + " is installed.", AppName);
-                }
-                Close();
-            }
-            catch (Exception e)
-            {
-                UseWaitCursor = false;
-                install.Enabled = true;
-                status.Text = "";
-                MessageBox.Show(this, e.Message, AppName, MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
-        }
     }
 }

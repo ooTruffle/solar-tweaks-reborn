@@ -80,9 +80,9 @@ using System.Reflection;
 "@ | Set-Content -Encoding UTF8 $info
 $out = Join-Path $dist "SolarTweaksRebornSetup-$Version.exe"
 & $csc /nologo /optimize+ /target:winexe /platform:anycpu /codepage:65001 "/out:$out" `
-    "/win32icon:$(Join-Path $root 'launcher\assets\solar.ico')" "/resource:$payload,payload.zip" `
+    "/win32icon:$(Join-Path $root 'launcher\assets\solar.ico')" "/resource:$payload,payload.zip" "/resource:$(Join-Path $root 'branding\solar-logo-white.png'),logo.png" `
     /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll `
     /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:Microsoft.CSharp.dll `
-    (Join-Path $PSScriptRoot 'Installer.cs') $info
+    (Join-Path $PSScriptRoot 'Installer.cs') (Join-Path $PSScriptRoot 'SetupForm.cs') $info
 if ($LASTEXITCODE -ne 0) { throw "The installer build failed." }
 Write-Host "Built $out ($([math]::Round((Get-Item $out).Length / 1MB, 1)) MB)" -ForegroundColor Green

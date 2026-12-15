@@ -22,6 +22,8 @@ It is cosmetic and QoL only: no gameplay advantages. Not affiliated with Lunar C
    menu and desktop shortcuts.
 3. Open **Solar Tweaks Reborn**, pick your account and press Play.
 
+<img src="docs/installer.png" alt="The installer" width="450">
+
 Uninstall from Windows' *Installed apps*. Your Lunar install and accounts are not touched.
 Installing a newer version over an older one keeps your `config.json` and launcher settings.
 

@@ -130,6 +130,42 @@ val sarcioFixes: List<Tweak> = listOf(
         }
     ),
 
+    // Sarcio bugfix.gui.connect_text_position (Sarcio issue #34, "Text breaking on 1440p screens"):
+    // the "Connecting to the server..." text is drawn at height/2 - 50 and the Cancel button at
+    // height/4 + 132, so on tall GUIs (1440p at GUI scale 2 and similar) the text lands on the
+    // button. Its y goes through Math.min(y, height/4 + 112), keeping it 20 px above the button.
+    Tweak(
+        id = "fixConnectTextPosition",
+        needle = "connect.connecting",
+        classFilter = { it == "net/minecraft/client/multiplayer/GuiConnecting" },
+        enabled = { it.modules.bugfixes.isEnabled && it.modules.bugfixes.connectTextPosition },
+        matchClass = { c -> c.name == "net/minecraft/client/multiplayer/GuiConnecting" },
+        matchMethod = { _, m -> m.name == "drawScreen" && m.desc == "(IIF)V" },
+        apply = { c, m, _ ->
+            val draws = m.instructions.filter {
+                it is MethodInsnNode && it.name == "drawCenteredString" && it.desc == "(Lnet/minecraft/client/gui/FontRenderer;Ljava/lang/String;III)V"
+            }
+            var done = 0
+            for (draw in draws) {
+                // the colour is pushed right before the call; the y value is just under it
+                var colour = draw.previous
+                while (colour != null && colour.opcode < 0) colour = colour.previous
+                if (colour == null || !(colour is LdcInsnNode || colour is IntInsnNode || colour.opcode in ICONST_M1..ICONST_5)) continue
+                m.instructions.insertBefore(colour, InsnList().apply {
+                    add(VarInsnNode(ALOAD, 0))
+                    add(FieldInsnNode(GETFIELD, c.name, "height", "I"))
+                    add(InsnNode(ICONST_4))
+                    add(InsnNode(IDIV))
+                    add(IntInsnNode(BIPUSH, 112))
+                    add(InsnNode(IADD))
+                    add(MethodInsnNode(INVOKESTATIC, "java/lang/Math", "min", "(II)I", false))
+                })
+                done++
+            }
+            if (done == 0) null else "status text kept above the Cancel button ($done text line(s))"
+        }
+    ),
+
     // Sarcio bugfix.model.villager_robe_height: the robe box was 18 pixels tall instead of 20,
     // leaving a gap above the legs.
     Tweak(

@@ -20,6 +20,7 @@ val targetClasses = setOf(
     "net/minecraft/client/renderer/entity/layers/LayerCreeperCharge",
     "net/minecraft/client/network/NetHandlerPlayClient",
     "net/minecraft/client/model/ModelVillager",
+    "net/minecraft/client/multiplayer/GuiConnecting",
     "net/minecraft/client/renderer/entity/layers/LayerCape",
     "net/minecraft/client/entity/AbstractClientPlayer",
     "net/minecraft/client/gui/GuiPlayerTabOverlay", // clientTagsTab

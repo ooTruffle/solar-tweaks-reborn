@@ -10,8 +10,8 @@ Engine, ported to modern Lunar) plus a standalone launcher.
 - Clientmetics capes next to your Lunar cloaks in the locker.
 - Vanilla 1.8.9 bugfixes from [Sarcio](https://github.com/QuicksilverMC/Sarcio): no see-through
   rendering after spider eyes or charged creepers and withers, skin downloads that time out instead
-  of hanging, "min" for minutes in statistics, no "Unable to locate sign" chat spam, and villager
-  robes the right length.
+  of hanging, "min" for minutes in statistics, no "Unable to locate sign" chat spam, villager
+  robes the right length, and connecting text that no longer hides behind Cancel on 1440p screens.
 - Solar Tweaks players are tagged through the ClientTag server: the Solar logo on their nametag and
   in the tab list, Lunar's logo for everyone else.
 - No crash reports or analytics sent to Lunar; no blog posts, promotions or store badges, and no
@@ -100,6 +100,7 @@ To undo it, run the same script with `-Remove`.
 | `bugfixes.minuteStatUnit` | on | Statistics say "min" for minutes (Sarcio) | matched (bakes) |
 | `bugfixes.hideSignDebug` | on | No "Unable to locate sign at ..." chat messages (Sarcio) | matched (bakes) |
 | `bugfixes.villagerRobeHeight` | on | Villager robes are the right length (Sarcio) | matched (bakes) |
+| `bugfixes.connectTextPosition` | on | "Connecting to the server..." stays above the Cancel button on 1440p and other tall screens (Sarcio) | matched (bakes) |
 
 "Matched" means the offline harness found exactly one target class for that tweak in `lunar.jar` and in
 all 22 Genesis bake caches on this PC (several Lunar builds with different obfuscation). Every changed

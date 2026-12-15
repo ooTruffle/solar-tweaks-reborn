@@ -72,6 +72,8 @@ data class Bugfixes(
     val hideSignDebug: Boolean = true,
     /** Villager robes are the right length. */
     val villagerRobeHeight: Boolean = true,
+    /** The "Connecting to the server..." text stays above the Cancel button on tall screens (1440p). */
+    val connectTextPosition: Boolean = true,
     val isEnabled: Boolean = true
 )
 

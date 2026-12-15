@@ -97,6 +97,74 @@ final class SolarHooks {
         }
     }
 
+    /**
+     * Menu model JSON filter (Gson tree, accessed without compile-time Gson types).
+     * Removes array entries that are
+     *   - objects whose "id" is one of the keys (menu buttons), or
+     *   - plain strings equal to one of the keys (home "additions" such as "advent").
+     * Never removes an object just because something nested inside it matches; it recurses instead.
+     * Returns the same (mutated) root. Any failure leaves the JSON as it is.
+     */
+    static Object solar$filter(Object root, String csv) {
+        try {
+            if (root == null || csv == null || csv.length() == 0) return root;
+            solar$walk(root, csv.split(","), 0);
+        } catch (Throwable t) {
+            // leave as is
+        }
+        return root;
+    }
+
+    static void solar$walk(Object node, String[] keys, int depth) throws Exception {
+        if (node == null || depth > 12) return;
+        if (node instanceof Iterable) {
+            java.util.Iterator<?> it = ((Iterable<?>) node).iterator();
+            while (it.hasNext()) {
+                Object e = it.next();
+                if (e == null) continue;
+                if (solar$hidden(e, keys)) {
+                    it.remove();
+                } else {
+                    solar$walk(e, keys, depth + 1);
+                }
+            }
+            return;
+        }
+        java.lang.reflect.Method entrySet;
+        try {
+            entrySet = node.getClass().getMethod("entrySet");
+        } catch (NoSuchMethodException notAnObject) {
+            return;
+        }
+        Object entries = entrySet.invoke(node);
+        if (!(entries instanceof java.util.Set)) return;
+        for (Object en : (java.util.Set<?>) entries) {
+            if (en instanceof java.util.Map.Entry) solar$walk(((java.util.Map.Entry<?, ?>) en).getValue(), keys, depth + 1);
+        }
+    }
+
+    static boolean solar$hidden(Object e, String[] keys) throws Exception {
+        if (e instanceof Iterable) return false;
+        String text;
+        java.lang.reflect.Method get = null;
+        try {
+            get = e.getClass().getMethod("get", String.class);
+        } catch (NoSuchMethodException notAnObject) {
+            // primitive
+        }
+        if (get != null) {
+            Object id = get.invoke(e, "id");
+            if (id == null) return false;
+            text = id.toString();
+        } else {
+            text = e.toString();
+        }
+        for (int i = 0; i < keys.length; i++) {
+            if (keys[i].length() > 0 && text.equals("\"" + keys[i] + "\"")) return true;
+        }
+        return false;
+    }
+
     static byte[] solar$read(InputStream in) throws java.io.IOException {
         try {
             ByteArrayOutputStream out = new ByteArrayOutputStream();

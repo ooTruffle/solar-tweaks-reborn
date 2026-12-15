@@ -67,14 +67,21 @@ data class AssetOverrides(
 @Serializable
 data class MainMenu(
     /**
-     * Icon buttons to remove from the main menu. Known keys: btnMenu, btnLocker, btnSatellite,
+     * Buttons to remove from the main menu (they stay registered inside Lunar; they are only
+     * left out of what the menu page receives). Icon buttons: btnMenu, btnLocker, btnSatellite,
      * btnXboxFriends, btnOptions, btnLanguage, btnRealms, btnRewindEditor, btnReplayViewer,
-     * btnFlashback, btnModMenu (Fabric/Forge mod menu).
+     * btnFlashback, btnModMenu. Home buttons: singleplayer, multiplayer, discover, store.
      */
     val hideButtons: List<String> = listOf(
         "btnSatellite", "btnXboxFriends", "btnLanguage", "btnRealms",
-        "btnRewindEditor", "btnReplayViewer", "btnFlashback"
+        "btnRewindEditor", "btnReplayViewer", "btnFlashback", "store", "discover"
     ),
+    /**
+     * Home-screen cards/extras Lunar switches on through its theme "additions" list:
+     * advent (Advent Calendar), discordCta (Join/Link our Discord), wrapped (year Wrapped),
+     * countdown, radio, blog, santaHat.
+     */
+    val hideCards: List<String> = listOf("advent", "discordCta", "wrapped"),
     val isEnabled: Boolean = true
 )
 

@@ -157,41 +157,57 @@ val assetTweaks: List<Tweak> = listOf(
         }
     ),
 
-    // ------------------------------------------------ main menu icon buttons
-    // The menu model adds each icon button with `this.add(builder...build())`, right after
-    // `ldc "gui.components.btnX"`. Turning that add call into POP2 drops the button.
+    // ------------------------------------------------ main menu buttons and home cards
+    // Menu models build their state with `JsonElement provide()`, which the page reads. Every
+    // button stays registered on the Java side (Lunar looks some of them up by key later, so
+    // removing them there crashes), and the hidden ones are filtered out of the JSON instead:
+    // array entries whose "id" is a hidden key, and hidden strings in the home "additions" list
+    // (advent, discordCta, wrapped, ...).
     Tweak(
         id = "mainMenu",
-        needle = "gui.components.btnLocker",
-        enabled = { it.modules.mainMenu.isEnabled && it.modules.mainMenu.hideButtons.isNotEmpty() },
-        matchClass = { true },
-        matchMethod = { c, m -> m.name == "<init>" && menuAddCall(c, m) != null },
+        needle = "provide",
+        enabled = { it.modules.mainMenu.isEnabled && menuFilterKeys(it).isNotEmpty() },
+        matchClass = { c ->
+            c.instanceMethod("provide", "()Lcom/google/gson/JsonElement;") != null &&
+                    c.name.startsWith("com/moonsworth/lunar/client/ui/osr/") &&
+                    c.methods.any { m -> m.instructions.any { it is LdcInsnNode && it.cst in menuMatchStrings } }
+        },
+        matchMethod = { c, m -> m === c.instanceMethod("provide", "()Lcom/google/gson/JsonElement;") },
         apply = { c, m, cfg ->
-            val add = menuAddCall(c, m)!!
-            val wanted = cfg.modules.mainMenu.hideButtons.flatMap {
-                if (it == "btnModMenu") listOf("btnFabricModMenu", "btnForgeModMenu") else listOf(it)
-            }.map { "gui.components.$it" }.toSet()
-            val removed = linkedSetOf<String>()
-            val sites = linkedSetOf<MethodInsnNode>()
-            for (ldc in m.instructions.filterIsInstance<LdcInsnNode>()) {
-                val key = ldc.cst as? String ?: continue
-                if (key !in wanted) continue
-                var n: AbstractInsnNode? = ldc.next
-                while (n != null && !(n is MethodInsnNode && n.opcode == INVOKEVIRTUAL &&
-                            n.owner == c.name && n.name == add.name && n.desc == add.desc)) n = n.next
-                if (n is MethodInsnNode) { sites += n; removed += key.removePrefix("gui.components.") }
+            val keys = menuFilterKeys(cfg)
+            HookTemplate.installInto(c)
+            val returns = m.instructions.filter { it.opcode == ARETURN }
+            returns.forEach { ret ->
+                m.instructions.insertBefore(ret, InsnList().apply {
+                    add(LdcInsnNode(keys.joinToString(",")))
+                    add(MethodInsnNode(INVOKESTATIC, c.name, "solar\$filter", "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/Object;", false))
+                    add(TypeInsnNode(CHECKCAST, "com/google/gson/JsonElement"))
+                })
             }
-            sites.forEach { m.instructions.set(it, InsnNode(POP2)) }
-            if (sites.isEmpty()) null else "hid buttons $removed"
+            val found = m.let { _ -> c.methods.flatMap { mm -> mm.instructions.filterIsInstance<LdcInsnNode>().mapNotNull { it.cst as? String } } }
+                .filter { it in keys || it == "additions" }.distinct()
+            if (returns.isEmpty()) null else "filters ${found} out of the menu JSON"
         }
     ),
 )
 
-/** The `void add(Button)` call used for every menu button, or null if this isn't the menu model. */
-private fun menuAddCall(c: ClassNode, m: MethodNode): MethodInsnNode? {
-    val strings = m.instructions.filterIsInstance<LdcInsnNode>().mapNotNull { it.cst as? String }
-    if ("gui.components.btnMenu" !in strings || "gui.components.btnLocker" !in strings) return null
-    return m.instructions.filterIsInstance<MethodInsnNode>()
-        .filter { it.opcode == INVOKEVIRTUAL && it.owner == c.name && it.desc.matches(Regex("\\(L[^;]+;\\)V")) }
-        .groupBy { it.name + it.desc }.maxByOrNull { it.value.size }?.value?.firstOrNull()
+/** Lang keys / home additions to filter out of menu JSON, from the config. */
+private fun menuFilterKeys(cfg: Configuration): List<String> {
+    val mm = cfg.modules.mainMenu
+    val buttons = mm.hideButtons.flatMap { k ->
+        when {
+            k == "btnModMenu" -> listOf("gui.components.btnFabricModMenu", "gui.components.btnForgeModMenu")
+            '.' in k -> listOf(k)
+            else -> listOf("gui.components.$k", "settings.labels.$k")
+        }
+    }
+    return (buttons + mm.hideCards).filter { it.isNotBlank() }.distinct()
+}
+
+/** Strings that mark a class as a menu model worth patching (any possible button key, or "additions"). */
+private val menuMatchStrings: Set<String> by lazy {
+    val known = listOf("btnMenu", "btnLocker", "btnSatellite", "btnXboxFriends", "btnOptions", "btnLanguage",
+        "btnRealms", "btnRewindEditor", "btnReplayViewer", "btnFlashback", "btnFabricModMenu", "btnForgeModMenu",
+        "singleplayer", "multiplayer", "discover")
+    (known.map { "gui.components.$it" } + "settings.labels.store" + "additions").toSet()
 }

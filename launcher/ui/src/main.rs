@@ -1444,14 +1444,24 @@ impl App {
                         ui.label(
                             RichText::new(
                                 "Launches an OpenLunar instance directly (no Prism), with the Solar Engine attached. \
-                                 Create and launch an OpenLunar instance once so its files are installed; memory, window \
-                                 size, fullscreen and the join-server option below still apply. (Profile, branch and JRE do not.)",
+                                 Memory, window size, fullscreen and the join-server option below still apply. \
+                                 (Profile, branch and JRE do not.)",
                             )
                             .size(12.0)
                             .color(MUTED),
                         );
                         ui.add_space(4.0);
-                        text_row(ui, s, "openLunarInstanceDir", "OpenLunar instance folder", "blank = auto-detect from Prism / PolyMC");
+                        bool_row(ui, s, "openLunarAutoDownload", "Download OpenLunar automatically (no Prism needed)");
+                        ui.label(
+                            RichText::new(
+                                "On first launch the launcher fetches OpenLunar from its Codeberg releases (checksum-verified) \
+                                 and installs its runtime. Lunar itself and the Java runtime download on first run.",
+                            )
+                            .size(12.0)
+                            .color(MUTED),
+                        );
+                        ui.add_space(4.0);
+                        text_row(ui, s, "openLunarInstanceDir", "OpenLunar instance folder", "blank = download / auto-detect");
                     } else {
                         ui.label(
                             RichText::new("The normal launch: Solar Tweaks Reborn launches Lunar directly from your installed Lunar files.")

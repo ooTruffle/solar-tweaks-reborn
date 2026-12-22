@@ -118,6 +118,13 @@ namespace SolarLauncher
             using (SHA1 sha = SHA1.Create()) return Hex(sha.ComputeHash(data));
         }
 
+        public static string Sha256File(string path)
+        {
+            using (SHA256 sha = SHA256.Create())
+            using (FileStream fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 20))
+                return Hex(sha.ComputeHash(fs));
+        }
+
         public static string Hex(byte[] b)
         {
             StringBuilder sb = new StringBuilder(b.Length * 2);

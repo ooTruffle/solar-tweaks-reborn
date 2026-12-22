@@ -70,6 +70,10 @@ namespace SolarLauncher
         public string LaunchMethod { get { return S("launchMethod", "lunar"); } set { Put("launchMethod", value); } }
         /// <summary>Optional: the OpenLunar instance folder (or its game dir). Empty = auto-detect an openlunar-* instance.</summary>
         public string OpenLunarInstanceDir { get { return S("openLunarInstanceDir", ""); } set { Put("openLunarInstanceDir", value); } }
+        /// <summary>When no OpenLunar instance is set or found, download one from OpenLunar's Codeberg releases.</summary>
+        public bool OpenLunarAutoDownload { get { return Data.Bool("openLunarAutoDownload", true); } set { Put("openLunarAutoDownload", value); } }
+        /// <summary>Which OpenLunar 1.8.9 variant to download (index.json id). Default is Lunar + OptiFine.</summary>
+        public string OpenLunarVariant { get { return S("openLunarVariant", "lunar-1.8-lunar"); } set { Put("openLunarVariant", value); } }
         public bool UseLaunchApi { get { return Data.Bool("useLaunchApi", true); } set { Put("useLaunchApi", value); } }
         public bool EnableAttach { get { return Data.Bool("enableAttach", false); } set { Put("enableAttach", value); } }
         public string LauncherVersion { get { return S("launcherVersion", "auto"); } set { Put("launcherVersion", value); } }

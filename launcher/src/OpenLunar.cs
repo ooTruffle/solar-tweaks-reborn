@@ -14,6 +14,7 @@ using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Net;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -134,12 +135,18 @@ namespace SolarLauncher
             {
                 string game = ResolveGameDir(c);
                 if (game == null) { tried.Add(c + " (no .openclient)"); continue; }
-                try { Instance inst = TryBuild(game); if (inst != null) return inst; tried.Add(game + " (no runtime/bun)"); }
+                try { Instance inst = TryBuild(game, log); if (inst != null) return inst; tried.Add(game + " (no runtime/bun)"); }
                 catch (Exception e) { tried.Add(game + " (" + e.Message + ")"); }
             }
+
+            // Nothing on disk: download OpenLunar ourselves (unless the user pinned a specific folder).
+            if (s.OpenLunarAutoDownload && string.IsNullOrEmpty(s.OpenLunarInstanceDir))
+                return Provision(s, log);
+
             throw new FileNotFoundException(
-                "No usable OpenLunar instance was found. Create one with OpenLunar and launch it once so its files " +
-                "are installed, or set \"openLunarInstanceDir\" in launcher-settings.json to the instance folder." +
+                "No usable OpenLunar instance was found. Turn on \"openLunarAutoDownload\" (the default) to have the " +
+                "launcher fetch one, create one with OpenLunar and launch it once, or set \"openLunarInstanceDir\" in " +
+                "launcher-settings.json to the instance folder." +
                 (tried.Count > 0 ? "\nLooked at:\n  " + string.Join("\n  ", tried) : ""));
         }
 
@@ -156,7 +163,7 @@ namespace SolarLauncher
             return null;
         }
 
-        static Instance TryBuild(string gameDir)
+        static Instance TryBuild(string gameDir, Action<string> log)
         {
             string work = Path.Combine(gameDir, ".openclient");
             string modsDir = Path.Combine(gameDir, "mods");
@@ -171,6 +178,11 @@ namespace SolarLauncher
             string variantPath = Path.Combine(bundle, "variant.json");
             if (!File.Exists(launchJs) || !File.Exists(variantPath)) return null;
 
+            // Reuse an already-installed Bun (e.g. from a Prism instance); otherwise install the pinned one.
+            string bun = FindBun();
+            if (bun == null) bun = EnsureBun(variant, log);
+            if (bun == null) return null;
+
             return new Instance
             {
                 GameDir = gameDir,
@@ -180,7 +192,7 @@ namespace SolarLauncher
                 LaunchJs = launchJs,
                 VariantPath = variantPath,
                 Variant = variant,
-                Bun = FindBun(),
+                Bun = bun,
             };
         }
 
@@ -236,7 +248,7 @@ namespace SolarLauncher
             }
         }
 
-        /// <summary>The checksum-pinned Bun that OpenLunar installed into the shared openclients cache.</summary>
+        /// <summary>An already-installed checksum-pinned Bun in the shared openclients cache, or null.</summary>
         static string FindBun()
         {
             string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
@@ -250,9 +262,172 @@ namespace SolarLauncher
                     return hits[0];
                 }
             }
-            throw new FileNotFoundException(
-                "OpenLunar's Bun runtime is not installed yet (" + root + "). Launch the OpenLunar instance once " +
-                "in its own launcher to finish first-time setup, then try again.");
+            return null;
+        }
+
+        // --- Download OpenLunar ourselves (no Prism) ---------------------------------------------
+        // OpenLunar publishes public, checksummed releases on Codeberg. Each release has an index.json
+        // manifest and a per-variant "...-bootstrap.jar". The jar is all we need to fetch: its variant.json
+        // carries the pinned Bun download URL + SHA-256, and launch.js downloads Lunar and the JRE itself.
+
+        const string CodebergApi = "https://codeberg.org/api/v1/repos/openclient/OpenLunar";
+
+        sealed class ResolvedVariant
+        {
+            public string JarUrl;      // Codeberg release download URL for the bootstrap jar
+            public string JarName;     // its asset filename (…-bootstrap.jar)
+            public string JarSha256;   // expected SHA-256 of the jar
+            public string ReleaseId;   // the variant's content hash
+            public string Name;        // human label, e.g. "OpenLunar 1.8.9 / Lunar + OptiFine"
+        }
+
+        static IEnumerable<JObj> Objs(JArr a)
+        {
+            if (a == null) yield break;
+            foreach (object o in a) { JObj j = o as JObj; if (j != null) yield return j; }
+        }
+
+        static Dictionary<string, string> ApiHeaders()
+        {
+            // A generic client name with no user data, as required for anonymous API/download use.
+            return new Dictionary<string, string> { { "User-Agent", "solar-tweaks-reborn-launcher" }, { "Accept", "application/json" } };
+        }
+
+        static string GetString(string url)
+        {
+            HttpResult r = Http.Send("GET", url, null, null, ApiHeaders(), 30000);
+            if (r.Status != 200) throw new IOException("OpenLunar download server returned HTTP " + r.Status + " for " + url);
+            return r.Body;
+        }
+
+        /// <summary>Finds the latest Codeberg release's bootstrap jar for the wanted 1.8.9 variant.</summary>
+        static ResolvedVariant ResolveVariant(string variantId, Action<string> log)
+        {
+            log("Checking OpenLunar releases...");
+            JArr releases = Json.Parse(GetString(CodebergApi + "/releases?limit=1&draft=false&pre-release=false")) as JArr;
+            JObj rel = Objs(releases).FirstOrDefault();
+            if (rel == null) throw new IOException("No OpenLunar releases were found on Codeberg.");
+
+            JArr assets = rel.Arr("assets");
+            string indexUrl = Objs(assets).Where(a => a.Str("name") == "index.json").Select(a => a.Str("browser_download_url")).FirstOrDefault();
+            if (indexUrl == null) throw new IOException("The OpenLunar release has no index.json manifest.");
+
+            JObj index = Json.Parse(GetString(indexUrl)) as JObj;
+            List<JObj> variants = Objs(index == null ? null : index.Arr("variants")).ToList();
+            JObj v = variants.FirstOrDefault(x => string.Equals(x.Str("id"), variantId, StringComparison.OrdinalIgnoreCase))
+                  ?? variants.FirstOrDefault(x => x.Str("minecraft") == "1.8.9" && (x.Str("id") ?? "").IndexOf("lunar", StringComparison.OrdinalIgnoreCase) >= 0);
+            if (v == null) throw new IOException("OpenLunar has no 1.8.9 variant \"" + variantId + "\" in this release.");
+
+            string releaseId = v.Str("releaseId");
+            JObj shas = v.Obj("sha256");
+            string jarSha = shas == null ? null : shas.Str("bootstrap");
+            if (string.IsNullOrEmpty(releaseId) || jarSha == null || !System.Text.RegularExpressions.Regex.IsMatch(jarSha, "^[a-f0-9]{64}$"))
+                throw new IOException("OpenLunar's manifest is missing a checksum for the bootstrap jar.");
+
+            string shortId = releaseId.Substring(0, 12);
+            JObj jarAsset = Objs(assets).FirstOrDefault(a =>
+            {
+                string n = a.Str("name") ?? "";
+                return n.EndsWith("-bootstrap.jar", StringComparison.OrdinalIgnoreCase) && n.IndexOf(shortId, StringComparison.OrdinalIgnoreCase) >= 0;
+            });
+            if (jarAsset == null) throw new IOException("The OpenLunar release has no bootstrap jar for release " + shortId + ".");
+
+            return new ResolvedVariant
+            {
+                JarUrl = jarAsset.Str("browser_download_url"),
+                JarName = jarAsset.Str("name"),
+                JarSha256 = jarSha,
+                ReleaseId = releaseId,
+                Name = v.Str("name") ?? variantId,
+            };
+        }
+
+        /// <summary>Downloads over HTTPS to a temp file, verifies its SHA-256, then moves it into place.</summary>
+        static void DownloadSha256(string url, string dest, string expectedSha256, Action<string> log)
+        {
+            if (new Uri(url).Scheme != Uri.UriSchemeHttps) throw new IOException("OpenLunar downloads must use HTTPS.");
+            Directory.CreateDirectory(Path.GetDirectoryName(dest));
+            string tmp = dest + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".part";
+            try
+            {
+                using (WebClient wc = new WebClient())
+                {
+                    wc.Headers[HttpRequestHeader.UserAgent] = "solar-tweaks-reborn-launcher";
+                    wc.DownloadFile(url, tmp);
+                }
+                string got = Util.Sha256File(tmp);
+                if (!string.Equals(got, expectedSha256, StringComparison.OrdinalIgnoreCase))
+                    throw new IOException("SHA-256 mismatch for " + url + " (got " + got + ", expected " + expectedSha256 + ")");
+                if (File.Exists(dest)) File.Delete(dest);
+                File.Move(tmp, dest);
+            }
+            finally { if (File.Exists(tmp)) try { File.Delete(tmp); } catch { } }
+        }
+
+        /// <summary>Installs the checksum-pinned Bun from variant.json into the shared openclients cache.</summary>
+        static string EnsureBun(JObj variant, Action<string> log)
+        {
+            JObj tools = variant == null ? null : variant.Obj("tools");
+            JObj bun = tools == null ? null : tools.Obj("bun");
+            JObj plat = bun == null ? null : bun.Obj("windows-x64");
+            if (plat == null) return null;
+
+            string url = plat.Str("url");
+            string sha = plat.Str("sha256");
+            string exeRel = plat.Str("executable");   // e.g. bun-windows-x64-baseline/bun.exe
+            if (string.IsNullOrEmpty(url) || string.IsNullOrEmpty(exeRel) || sha == null || !System.Text.RegularExpressions.Regex.IsMatch(sha, "^[a-f0-9]{64}$"))
+                return null;
+
+            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string cache = Path.Combine(local, "openclients", "tools", "bun", sha);
+            string exe = Path.Combine(cache, exeRel.Replace('/', Path.DirectorySeparatorChar));
+            string marker = Path.Combine(cache, "verified.sha256");
+            if (File.Exists(exe) && File.Exists(marker) && File.ReadAllText(marker).Trim() == sha) return exe;
+
+            log("Downloading the OpenLunar runtime (Bun)...");
+            Directory.CreateDirectory(cache);
+            string zip = Path.Combine(cache, "download-" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".zip");
+            try
+            {
+                DownloadSha256(url, zip, sha, log);
+                using (ZipArchive z = ZipFile.OpenRead(zip))
+                    foreach (ZipArchiveEntry e in z.Entries)
+                    {
+                        if (e.FullName.Length == 0 || e.FullName.EndsWith("/")) continue;
+                        string full = Path.GetFullPath(Path.Combine(cache, e.FullName.Replace('/', Path.DirectorySeparatorChar)));
+                        if (!full.StartsWith(Path.GetFullPath(cache), StringComparison.OrdinalIgnoreCase)) continue;
+                        Directory.CreateDirectory(Path.GetDirectoryName(full));
+                        e.ExtractToFile(full, true);
+                    }
+            }
+            finally { if (File.Exists(zip)) try { File.Delete(zip); } catch { } }
+
+            if (!File.Exists(exe)) throw new IOException("The Bun archive did not contain " + exeRel + ".");
+            File.WriteAllText(marker, sha);
+            return exe;
+        }
+
+        /// <summary>Downloads and sets up a self-managed OpenLunar instance, so no Prism/PolyMC is needed.</summary>
+        static Instance Provision(LauncherSettings s, Action<string> log)
+        {
+            string variantId = string.IsNullOrEmpty(s.OpenLunarVariant) ? "lunar-1.8-lunar" : s.OpenLunarVariant;
+            string gameDir = Path.Combine(AppPaths.CacheDir, "openlunar", variantId, "minecraft");
+            string modsDir = Path.Combine(gameDir, "mods");
+            Directory.CreateDirectory(modsDir);
+
+            // Already set up (bundle or bootstrap jar on disk)? Reuse it.
+            Instance ready = TryBuild(gameDir, log);
+            if (ready != null) return ready;
+
+            log("Setting up OpenLunar (" + variantId + ")...");
+            ResolvedVariant rv = ResolveVariant(variantId, log);
+            log("OpenLunar: " + rv.Name + " (" + rv.ReleaseId.Substring(0, 12) + ")");
+            log("Downloading " + rv.JarName + "...");
+            DownloadSha256(rv.JarUrl, Path.Combine(modsDir, rv.JarName), rv.JarSha256, log);
+
+            Instance inst = TryBuild(gameDir, log);
+            if (inst == null) throw new IOException("OpenLunar setup failed: the downloaded bootstrap jar had no runtime bundle.");
+            return inst;
         }
 
         static string JavaExe()

@@ -26,6 +26,8 @@ Engine, ported to modern Lunar) plus a standalone launcher.
 - Optional **OpenLunar** launch mode (Settings → Lunar → Client): the launcher runs an
   [OpenLunar](https://codeberg.org/openclient/OpenLunar) instance directly, with the Solar Engine
   attached, as a separate option to the normal Lunar launch — no Prism or other launcher involved.
+  The launcher downloads OpenLunar itself from its checksum-verified Codeberg releases (or reuses an
+  existing Prism/PolyMC instance); Lunar and its Java runtime download on first run.
 
 It is cosmetic and QoL only: no gameplay advantages. Not affiliated with Lunar Client, Mojang or Microsoft.
 

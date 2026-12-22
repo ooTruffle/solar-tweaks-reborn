@@ -12,6 +12,8 @@ Engine, ported to modern Lunar) plus a standalone launcher.
   rendering after spider eyes or charged creepers and withers, skin downloads that time out instead
   of hanging, "min" for minutes in statistics, no "Unable to locate sign" chat spam, villager
   robes the right length, and connecting text that no longer hides behind Cancel on 1440p screens.
+- A guard for Lunar's `Scoreboard.removeTeam` crash: Hypixel's team-removal packets for teams the
+  client does not have no longer throw a null-pointer exception.
 - Solar Tweaks players are tagged through the ClientTag server: the Solar logo on their nametag and
   in the tab list, Lunar's logo for everyone else.
 - No crash reports or analytics sent to Lunar; no blog posts, promotions or store badges, and no
@@ -19,6 +21,11 @@ Engine, ported to modern Lunar) plus a standalone launcher.
 - The launcher is for Minecraft 1.8 only, lets you pick its accent colour, and checks GitHub for a
   new release each time it opens (Settings → Launcher → Updates, or the banner on the home page, updates in
   one click).
+- Forge profiles get a **Mods** page: import `.jar`/`.zip` mods, and enable or disable each one
+  (`.jar` ↔ `.jar.disabled`) in the profile's Forge mods folder.
+- Optional **OpenLunar** launch mode (Settings → Lunar → Client): the launcher runs an
+  [OpenLunar](https://codeberg.org/openclient/OpenLunar) instance directly, with the Solar Engine
+  attached, as a separate option to the normal Lunar launch — no Prism or other launcher involved.
 
 It is cosmetic and QoL only: no gameplay advantages. Not affiliated with Lunar Client, Mojang or Microsoft.
 
@@ -34,8 +41,9 @@ It is cosmetic and QoL only: no gameplay advantages. Not affiliated with Lunar C
 <img src="docs/installer.png" alt="The installer" width="450">
 
 Uninstall from Windows' *Installed apps*. Your Lunar install and accounts are not touched.
-Installing a newer version over an older one keeps your `config.json` and launcher settings. From
-1.1.0 on, the launcher offers new releases itself.
+Installing a newer version over an older one keeps your `config.json`, launcher settings, and files
+you changed (for example `overrides/menu.js`, `overrides/menu.css` or a custom logo); unedited files
+are refreshed. From 1.1.0 on, the launcher offers new releases itself.
 
 ### Using the Lunar launcher instead
 
@@ -51,6 +59,18 @@ only show in advanced mode:
 
 To undo it, run the same script with `-Remove`.
 
+### Forge mods
+
+When the launcher's Game module is `forge`, the **Mods** tab manages the profile's Forge mods folder
+(for 1.8.9: `%USERPROFILE%\.lunarclient\profiles\1.8\mods\forge-1.8.9`):
+
+- **Import** copies a `.jar`/`.zip` into that folder and leaves it enabled. Importing the same file
+  name again replaces it and removes a disabled copy, so Forge never sees two copies of a mod.
+- **Enable / disable** renames the file to or from `name.jar.disabled` / `name.zip.disabled`; Forge
+  ignores the `.disabled` files. The launcher's **Use Forge module** button switches the Game module
+  when it is not forge yet.
+- Changes apply the next time Forge starts. The plain C# launcher window has the same **Mods** tab.
+
 ## What's in this repo
 
 | Path | What it is |
@@ -63,6 +83,7 @@ To undo it, run the same script with `-Remove`.
 | `verify.ps1` | Offline check of your *current* Lunar install. It never starts the game. Run it after Lunar updates. |
 | `make-logo.ps1` / `import-overlay.ps1` | Write a logo pack / an overlay pack's assets into `overrides/`. |
 | `test/` | The JVM link/verify smoke tests and a test config with everything on. |
+| `deploy-test.ps1` | Builds the engine and launcher and copies them into the separate test runtime (keeping its settings). |
 
 ## Credits
 
@@ -71,7 +92,10 @@ To undo it, run the same script with `-Remove`.
 - Red menu backgrounds and icons: the *Solar_Tweaks_Overlay* pack (`Overlay For ST [Icons]`) by
   redefault, used with permission.
 - Bugfixes (`bugfixes.*`): ported from [Sarcio](https://github.com/QuicksilverMC/Sarcio) by
-  QuicksilverMC (LGPL-3.0), rewritten as Solar Engine bytecode edits in `SarcioFixes.kt`.
+  QuicksilverMC (LGPL-3.0), rewritten as Solar Engine bytecode edits in `SarcioFixes.kt`;
+  `bugfixes.teamRemoveNull` is a Solar Engine guard for Lunar's own `Scoreboard.removeTeam` handler.
+- OpenLunar launch mode: runs an [OpenLunar](https://codeberg.org/openclient/OpenLunar) instance
+  (MIT) directly; the launcher acts as OpenLunar's bootstrap and attaches the Solar Engine.
 
 ## Tweaks (config keys)
 
@@ -90,7 +114,7 @@ To undo it, run the same script with `-Remove`.
 | `assetOverrides` | on | Files in `overrides/assets/...` replace Lunar's own file at the same path (logo, icons, textures, sounds, and the menu page's own `assets/...`). Also adds `overrides/menu.css` / `menu.js` to the main-menu page. `directory` blank = `overrides` next to `config.json`. | matched (Genesis loader + menu UI handler) |
 | `mainMenu.hideButtons` | Satellite, XboxFriends, Language, Realms, RewindEditor, ReplayViewer, Flashback, store, discover | Leaves these buttons out of what the menu page receives. They stay registered inside Lunar, because removing them there crashes Lunar's menu code. Other keys: `btnMenu`, `btnLocker`, `btnOptions`, `btnModMenu`, `singleplayer`, `multiplayer`. | matched (3 menu models; `MULTIPLE classes` is expected) |
 | `mainMenu.hideCards` | advent, discordCta, wrapped | Removes home-screen extras Lunar enables through its theme `additions` list. Other values: `countdown`, `radio`, `blog`, `santaHat`. | matched |
-| `clientTags` | on | Reports Solar Tweaks to the ClientTag server (`server`, default `https://clienttags.fluffykiwi.net`) and puts the Solar Tweaks logo tag on players around you who report it, in the tab list and Lunar nametags. Lunar's own tag is left alone. | matched (tab list + nametag + font) |
+| `clientTags` | on | Reports Solar Tweaks to the ClientTag server (`server`, default `https://clienttags.fluffykiwi.net`) and puts the Solar Tweaks logo beside the nametag and in the tab list for players around you who report it; Lunar's own logo is kept for everyone else. | matched (tab list + nametag) |
 | `privacy.blockCrashReports` | on | Lunar's Sentry crash reporter never starts, so crashes, breadcrumbs and log attachments are not sent. | matched (Genesis jar, bakes) |
 | `privacy.blockAnalytics` | on | Lunar's analytics client (`analytics.lunarclientprod.com`) is pointed at a closed local port, so its events never leave the PC. | matched (`lunar.jar`, bakes) |
 | `debug` | off | Logs every transform, not just the first one | – |
@@ -101,12 +125,13 @@ To undo it, run the same script with `-Remove`.
 | `bugfixes.hideSignDebug` | on | No "Unable to locate sign at ..." chat messages (Sarcio) | matched (bakes) |
 | `bugfixes.villagerRobeHeight` | on | Villager robes are the right length (Sarcio) | matched (bakes) |
 | `bugfixes.connectTextPosition` | on | "Connecting to the server..." stays above the Cancel button on 1440p and other tall screens (Sarcio) | matched (bakes) |
+| `bugfixes.teamRemoveNull` | on | A team-removal packet for an unknown team no longer throws in Lunar's `Scoreboard.removeTeam` handler (Hypixel) | matched (bakes) |
 
-"Matched" means the offline harness found exactly one target class for that tweak in `lunar.jar` and in
-all 22 Genesis bake caches on this PC (several Lunar builds with different obfuscation). Every changed
-method passed the ASM verifier. All six target classes were also loaded into an isolated JVM loader with
-the agent attached and passed HotSpot's own link-time bytecode verification. No `<clinit>` or game code
-was run.
+"Matched" means the offline harness found the tweak's target in the archive that holds its class (the
+1.8.9 Genesis bakes and/or `lunar.jar`); `NO MATCH` in an archive that does not hold that class is
+normal, and a tweak is broken only if it matches nowhere. Every changed method passed the ASM verifier.
+`test/Link.java` can additionally load changed classes into an isolated JVM loader and force
+HotSpot's link-time bytecode verification without running `<clinit>` or game code.
 
 
 ### Custom logo
@@ -169,8 +194,7 @@ own included. It shows only that server's own capes, no other client's.
 - **Drawing:** animated capes play at their fps, and recolourable capes show in their uploaded
   colours. A Clientmetics cape is shown instead of a Lunar cloak, as in the mod. A Lunar cloak that
   Lunar draws with its own renderer may still win.
-- **Engine scope:** the engine now also touches two Minecraft classes, `LayerCape` and
-  `AbstractClientPlayer` (their cape lookups only).
+- **Engine scope:** cape lookups also touch Minecraft's `LayerCape` and `AbstractClientPlayer`.
 - **Log:** problems are logged once each as `[SolarEngine] clientmeticsCapes: ...`.
 - **Picking a cape:** in Lunar's locker, the **Cloaks** list ends with a card for each cape the
   server lets you wear, marked with the Clientmetics icon, with a preview (animated ones play). Click one to
@@ -199,13 +223,13 @@ you there, so other Solar Tweaks users and ClientTag users see the Solar Tweaks 
   90 seconds).
 - **Lookups:** only players already in the tab list or near you are sent, and their answers are
   replaced whenever the player list changes. `/v1/leave` is sent when the game closes.
-- **Drawing:** tagged names get the Solar Tweaks logo in front, in the tab list and in Lunar's
-  nametags. The logo comes from the project's `branding/solar-logo-white.png` (the same image is
-  compiled into the agent as `solar-tweaks.png`) and is drawn as a font glyph, tinted with the
-  current text colour; the tag string makes that Solar Tweaks red. Lunar's own tag is left alone.
-  The hooks are in `GuiPlayerTabOverlay.getPlayerName`,
-  `EntityLivingBase.bridge$getDisplayNameComponent`, and `FontRenderer.renderChar` /
-  `getCharWidthFloat`; the engine now also touches those Minecraft classes.
+- **Drawing:** players the server says run Solar Tweaks get the Solar Tweaks logo where Lunar would
+  draw its own logo, next to the nametag and in the tab list. Lunar players keep Lunar's logo. The
+  logo comes from `branding/solar-logo-red.png` (compiled into the agent as `solar-tweaks-red.png`)
+  and is drawn white by `LunarLogoSwap`, which swaps Lunar's logo texture and tint only while it
+  draws one of those players' labels. When `assetOverrides` replaces Lunar's logo files, Lunar
+  players still get Lunar's original logo from `lunar.jar`. The hooks are in `RendererLivingEntity`
+  (the nametag addition and the label method that calls it) and the tab-list helper in `lunar.jar`.
 - **Log:** problems are logged once each as `[SolarEngine] clientTags: ...`.
 
 The ClientTag server and mod need the matching `solartweaks` client id (the ClientTag repo's side
@@ -214,7 +238,8 @@ of this change); until that server is redeployed it drops the id, so other users
 ### Solar Tweaks logo (installed)
 
 `branding/` holds the Solar Tweaks logo rendered from the launcher's `logo.svg` (GPL-3, same
-project): `solar-logo-white.png` (in use) and `solar-logo-red.png` (original colours).
+project): `solar-logo-white.png` (used for the generated in-game logo pack and the main-menu logo)
+and `solar-logo-red.png` (used for the logo next to tagged players' names, drawn white).
 - In-game textures: `make-logo.ps1 -Image branding/solar-logo-white.png` (already run).
 - Main-menu logo: Lunar's page builds it into its own code as an inline SVG, so `menu.js` swaps
   it for `overrides/assets/solar/logo.png` (setting `LOGO`) and hides the star layers. If that

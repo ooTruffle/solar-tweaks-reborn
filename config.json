@@ -61,6 +61,17 @@
       "blockCrashReports": true,
       "blockAnalytics": true,
       "isEnabled": true
+    },
+    "bugfixes": {
+      "spiderEyesDepth": true,
+      "chargedMobDepth": true,
+      "skinDownloadTimeouts": true,
+      "minuteStatUnit": true,
+      "hideSignDebug": true,
+      "villagerRobeHeight": true,
+      "connectTextPosition": true,
+      "teamRemoveNull": true,
+      "isEnabled": true
     }
   },
   "debug": false

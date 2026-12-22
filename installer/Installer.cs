@@ -8,11 +8,14 @@
 //
 // Built by installer\build-installer.ps1 with the .NET Framework 4 C# compiler that ships with Windows.
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.IO.Compression;
 using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
@@ -21,8 +24,15 @@ static partial class Installer
     const string AppName = "Solar Tweaks Reborn";
     const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\SolarTweaksReborn";
     const string Marker = ".solar-tweaks-reborn";
+    const string Manifest = ".solar-tweaks-reborn.files";
     // Files the user (or the launcher) edits: kept when installing over an existing copy.
-    static readonly string[] Keep = { "config.json", @"launcher\launcher-settings.json" };
+    static readonly string[] Keep = { "config.json", "launcher/launcher-settings.json" };
+
+    sealed class FileState
+    {
+        public string Shipped;    // hash of the copy shipped in this release
+        public string Installed;  // hash of the copy that was on disk after installing
+    }
 
     static string Version
     {
@@ -100,6 +110,11 @@ static partial class Installer
         if (Directory.Exists(dir) && Directory.GetFileSystemEntries(dir).Length > 0 && !File.Exists(Path.Combine(dir, Marker)))
             throw new IOException(dir + " already holds other files. Pick an empty folder or an earlier Solar Tweaks Reborn install.");
         Directory.CreateDirectory(dir);
+        Dictionary<string, FileState> previous = ReadManifest(dir);
+        // Installs from before the manifest existed have no way to know which shipped files were
+        // edited. Treat a changed overrides file as the user's on that first upgrade.
+        bool legacy = !File.Exists(Path.Combine(dir, Manifest));
+        Dictionary<string, FileState> state = new Dictionary<string, FileState>(StringComparer.OrdinalIgnoreCase);
 
         status("Unpacking…");
         using (Stream payload = Assembly.GetExecutingAssembly().GetManifestResourceStream("payload.zip"))
@@ -114,13 +129,29 @@ static partial class Installer
                     string target = Path.GetFullPath(Path.Combine(dir, e.FullName));
                     if (!target.StartsWith(dir.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)) continue;
                     if (e.FullName.EndsWith("/")) { Directory.CreateDirectory(target); continue; }
-                    string rel = target.Substring(dir.TrimEnd('\\').Length + 1);
-                    if (Array.IndexOf(Keep, rel) >= 0 && File.Exists(target)) continue;
+                    string rel = target.Substring(dir.TrimEnd('\\').Length + 1).Replace('\\', '/');
+                    string shipped = HashEntry(e);
+                    bool exists = File.Exists(target);
+                    string current = exists ? HashFile(target) : null;
+                    bool keep = false;
+                    FileState old;
+                    if (exists)
+                    {
+                        if (Array.IndexOf(Keep, rel) >= 0) keep = true;
+                        else if (previous.TryGetValue(rel, out old)) keep = !Same(current, old.Shipped);
+                        else if (legacy && rel.StartsWith("overrides/", StringComparison.OrdinalIgnoreCase)) keep = !Same(current, shipped);
+                    }
+                    FileState now = new FileState();
+                    now.Shipped = shipped;
+                    now.Installed = keep ? current : shipped;
+                    state[rel] = now;
+                    if (keep) continue;
                     Directory.CreateDirectory(Path.GetDirectoryName(target));
                     e.ExtractToFile(target, true);
                 }
             }
         }
+        WriteManifest(dir, state);
         File.WriteAllText(Path.Combine(dir, Marker), Version);
 
         status("Adding the uninstaller…");
@@ -199,6 +230,61 @@ static partial class Installer
         long n = 0;
         foreach (string f in Directory.GetFiles(dir, "*", SearchOption.AllDirectories)) n += new FileInfo(f).Length;
         return n;
+    }
+
+    static Dictionary<string, FileState> ReadManifest(string dir)
+    {
+        Dictionary<string, FileState> map = new Dictionary<string, FileState>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            string file = Path.Combine(dir, Manifest);
+            if (!File.Exists(file)) return map;
+            foreach (string line in File.ReadAllLines(file))
+            {
+                string[] p = line.Split('\t');
+                if (p.Length != 3) continue;
+                FileState s = new FileState();
+                s.Shipped = p[0];
+                s.Installed = p[1];
+                map[p[2]] = s;
+            }
+        }
+        catch { }
+        return map;
+    }
+
+    static void WriteManifest(string dir, Dictionary<string, FileState> state)
+    {
+        StringBuilder sb = new StringBuilder();
+        foreach (KeyValuePair<string, FileState> kv in state)
+            sb.Append(kv.Value.Shipped).Append('\t').Append(kv.Value.Installed).Append('\t').Append(kv.Key).Append('\n');
+        File.WriteAllText(Path.Combine(dir, Manifest), sb.ToString(), new UTF8Encoding(false));
+    }
+
+    static string HashEntry(ZipArchiveEntry e)
+    {
+        using (Stream s = e.Open()) return HashStream(s);
+    }
+
+    static string HashFile(string file)
+    {
+        using (FileStream s = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            return HashStream(s);
+    }
+
+    static string HashStream(Stream s)
+    {
+        using (SHA256 sha = SHA256.Create())
+        {
+            StringBuilder sb = new StringBuilder(64);
+            foreach (byte b in sha.ComputeHash(s)) sb.Append(b.ToString("x2"));
+            return sb.ToString();
+        }
+    }
+
+    static bool Same(string a, string b)
+    {
+        return string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
     }
 
     static void Shortcut(string link, string target)

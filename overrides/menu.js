@@ -328,7 +328,7 @@
 
   function cmStatus(d) {
     if (d.problem) return "Problem: " + d.problem;
-    if (!d.running) return "Waiting for the game to show a player (open the locker preview).";
+    if (!d.running) return "Waiting for the game to load\u2026";
     if (!d.synced) return "Signing in to " + d.server.replace(/^https?:\/\//, "") + "\u2026";
     if (d.pending != null) return "Saving\u2026";
     if (!d.available.length) return "No capes are available to you on this server.";

@@ -43,6 +43,11 @@ object AgentMain {
                 classfileBuffer: ByteArray?
             ): ByteArray? {
                 if (classfileBuffer == null) return null
+                if (loader != null && className != null &&
+                    (className.startsWith("net/minecraft/client/") || className.startsWith("com/moonsworth/lunar/"))) {
+                    // Lets Clientmetics sync from the main-menu locker, before a player is rendered.
+                    ClientmeticsCapes.noteGameLoader(loader)
+                }
                 return try {
                     val result = engine.transform(className, classfileBuffer) ?: return null
                     for (a in result.applied) {

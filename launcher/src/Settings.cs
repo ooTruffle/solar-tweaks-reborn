@@ -66,6 +66,10 @@ namespace SolarLauncher
             }
             set { Put("schemaPath", value); }
         }
+        /// <summary>Which client to launch: "lunar" (our direct Lunar launch) or "openlunar" (the OpenLunar instance).</summary>
+        public string LaunchMethod { get { return S("launchMethod", "lunar"); } set { Put("launchMethod", value); } }
+        /// <summary>Optional: the OpenLunar instance folder (or its game dir). Empty = auto-detect an openlunar-* instance.</summary>
+        public string OpenLunarInstanceDir { get { return S("openLunarInstanceDir", ""); } set { Put("openLunarInstanceDir", value); } }
         public bool UseLaunchApi { get { return Data.Bool("useLaunchApi", true); } set { Put("useLaunchApi", value); } }
         public bool EnableAttach { get { return Data.Bool("enableAttach", false); } set { Put("enableAttach", value); } }
         public string LauncherVersion { get { return S("launcherVersion", "auto"); } set { Put("launcherVersion", value); } }

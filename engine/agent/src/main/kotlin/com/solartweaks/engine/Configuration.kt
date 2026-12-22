@@ -57,7 +57,10 @@ data class Modules(
     val bugfixes: Bugfixes = Bugfixes()
 )
 
-/** Vanilla 1.8.9 bugfixes ported from Sarcio (github.com/QuicksilverMC/Sarcio, LGPL-3.0). */
+/**
+ * Vanilla 1.8.9 bugfixes ported from Sarcio (github.com/QuicksilverMC/Sarcio, LGPL-3.0), plus
+ * [teamRemoveNull] for one Lunar handler.
+ */
 @Serializable
 data class Bugfixes(
     /** Invisible spiders' eyes no longer leave depth writes off (things drawn through walls). */
@@ -74,6 +77,11 @@ data class Bugfixes(
     val villagerRobeHeight: Boolean = true,
     /** The "Connecting to the server..." text stays above the Cancel button on tall screens (1440p). */
     val connectTextPosition: Boolean = true,
+    /**
+     * A team-remove packet for a team the client does not have makes Lunar's removeTeam handler
+     * dereference a null team before the null check runs. Return early for a null team instead.
+     */
+    val teamRemoveNull: Boolean = true,
     val isEnabled: Boolean = true
 )
 

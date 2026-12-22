@@ -165,6 +165,9 @@ namespace SolarLauncher
                     case "ui-remove": return RemoveAccount(a);
                     case "ui-solar-update": return SolarUpdate.Check();
                     case "ui-solar-install": return SolarUpdate.Install(a);
+                    case "ui-mods": return ModsJson();
+                    case "ui-mod-import": return ModImport(a);
+                    case "ui-mod-toggle": return ModToggle(a);
                 }
                 Emit("ERROR", "unknown command " + cmd);
                 return 1;
@@ -283,6 +286,39 @@ namespace SolarLauncher
             return 0;
         }
 
+        // ------------------------------------------------------------ Forge mods
+        static int ModsJson()
+        {
+            LauncherSettings s = LauncherSettings.Load();
+            Emit("MODS", Json.Compact(Mods.Json(s)));
+            Emit("DONE", "{}");
+            return 0;
+        }
+
+        static int ModImport(List<string> a)
+        {
+            LauncherSettings s = LauncherSettings.Load();
+            if (a.Count < 2) throw new ArgumentException("Missing mod file.");
+            string name = Mods.Import(s, a[1], Log);
+            Emit("MODS", Json.Compact(Mods.Json(s)));
+            JObj done = new JObj();
+            done.Set("imported", name);
+            Emit("DONE", Json.Compact(done));
+            return 0;
+        }
+
+        static int ModToggle(List<string> a)
+        {
+            LauncherSettings s = LauncherSettings.Load();
+            if (a.Count < 3) throw new ArgumentException("Missing mod file or state.");
+            bool enable;
+            if (!bool.TryParse(a[2], out enable)) throw new ArgumentException("Invalid mod state: " + a[2]);
+            Mods.SetEnabled(s, a[1], enable, Log);
+            Emit("MODS", Json.Compact(Mods.Json(s)));
+            Emit("DONE", "{}");
+            return 0;
+        }
+
         // ------------------------------------------------------------ dry run / check / launch
         static int DryRun(List<string> a)
         {
@@ -327,6 +363,7 @@ namespace SolarLauncher
         {
             LauncherSettings s = LauncherSettings.Load();
             if (s.SolarEnabled && !File.Exists(s.AgentJar)) throw new FileNotFoundException("Solar Engine jar not found: " + s.AgentJar);
+            if (string.Equals(s.LaunchMethod, "openlunar", StringComparison.OrdinalIgnoreCase)) return LaunchOpenLunar(s);
             Prepared p = Core.Prepare(s, new PrepareOptions(), AskUpdate, Log);
             if (!p.Ready) { Log("Launch cancelled."); Emit("DONE", "{}"); return 0; }
             using (IpcServer ipc = new IpcServer(p.InstallationId ?? "not specified", Log))
@@ -358,6 +395,35 @@ namespace SolarLauncher
                 Log("Game exited" + (code.HasValue ? " (exit code " + code.Value + ")" : " (exit code unknown)") + ".");
                 if (crash != null) Log("New crash report: " + crash);
             }
+            return 0;
+        }
+
+        /// <summary>
+        /// Launches Lunar through an OpenLunar instance instead of our direct Lunar launch. Our launcher acts as
+        /// OpenLunar's bootstrap (runs its Bun runtime); the Solar Engine attaches via JAVA_TOOL_OPTIONS. No Prism.
+        /// </summary>
+        static int LaunchOpenLunar(LauncherSettings s)
+        {
+            GameLauncher.RequireSupportedVersion(s);   // 1.8 only
+            Account acc = Auth.Active();
+            if (acc == null) throw new AuthException("No account is signed in. Sign in first, then launch.");
+            acc = Auth.EnsureFresh(acc, Log);
+            OpenLunar.Instance inst = OpenLunar.Detect(s, Log);
+            Log("OpenLunar instance: " + inst.GameDir);
+            string logFile = Path.Combine(AppPaths.LogsDir, "game-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".log");
+            Log("Starting Lunar " + s.Version + " via OpenLunar as " + acc.Name + (s.SolarEnabled ? " with Solar Engine" : "") + "...");
+            int code = OpenLunar.Run(inst, s, acc, s.AgentJar, s.ConfigPath, logFile, Log, pid =>
+            {
+                JObj st = new JObj();
+                st.Set("pid", new JNum(pid.ToString()));
+                st.Set("log", logFile);
+                Emit("STARTED", Json.Compact(st));
+                Log("Game started (PID " + pid + ").");
+            });
+            JObj ex = new JObj();
+            ex.Set("code", new JNum(code.ToString()));
+            Emit("EXITED", Json.Compact(ex));
+            Log("Game exited (exit code " + code + ").");
             return 0;
         }
 

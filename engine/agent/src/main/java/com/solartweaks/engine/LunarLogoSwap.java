@@ -22,13 +22,10 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class LunarLogoSwap {
     private static final int SIZE = 64;
-    /** How long a swapped logo keeps ClientTags from also prefixing that player's name. */
-    private static final long SWAPPED_TTL_MS = 2_000;
 
     private static volatile UUID current;
     private static volatile Object location;
     private static volatile boolean failed;
-    private static final Map<UUID, Long> swapped = new ConcurrentHashMap<>();
 
     private LunarLogoSwap() {}
 
@@ -61,7 +58,6 @@ public final class LunarLogoSwap {
         if (uuid == null) return original(lunarLogo);
         Object l = location(lunarLogo.getClass().getClassLoader());
         if (l == null) return lunarLogo;
-        swapped.put(uuid, System.currentTimeMillis());
         return l;
     }
 
@@ -167,12 +163,6 @@ public final class LunarLogoSwap {
     /** The logo's tint: Lunar's colour, or untinted white (same alpha) for the Solar logo. */
     public static int tint(int argb) {
         return current != null && location != null ? (argb & 0xFF000000) | 0xFFFFFF : argb;
-    }
-
-    /** Whether this player's Lunar logo was just drawn as the Solar logo. */
-    static boolean swapped(UUID uuid) {
-        Long at = uuid == null ? null : swapped.get(uuid);
-        return at != null && System.currentTimeMillis() - at < SWAPPED_TTL_MS;
     }
 
     private static Object location(ClassLoader loader) {

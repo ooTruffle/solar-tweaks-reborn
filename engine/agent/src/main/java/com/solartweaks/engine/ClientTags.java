@@ -30,10 +30,10 @@ import java.util.concurrent.ConcurrentHashMap;
  *   <li>{@code POST /v1/leave {}} when we stop being on a server.</li>
  * </ul>
  *
- * <p>Only the players already on screen (tab list and nametags) are ever looked up. The tag
- * itself is drawn by hooks in {@link SolarHooks}, which pass the network player or entity here
- * through the system class loader; every Minecraft-specific piece is reached by reflection, so
- * this class compiles and loads without the game.
+ * <p>Only the players already on screen (tab list and nametags) are ever looked up. The Solar
+ * logo itself is drawn by {@link LunarLogoSwap}; this class only reports presence and answers
+ * lookups. Every Minecraft-specific piece is reached by reflection, so this class compiles and
+ * loads without the game.
  */
 public final class ClientTags {
     private static final int SYNC_INTERVAL_MS = 30_000;
@@ -44,6 +44,8 @@ public final class ClientTags {
     private static final int MAX_LOOKUP = 512;
     private static final int MAX_SEEN = 2048;
     private static final int MAX_BYTES = 1 << 20;
+    /** Shutdown hooks must not hold the game's process open; leave is best effort. */
+    private static final int LEAVE_TIMEOUT_MS = 1_500;
     private static final String CLIENT_ID = "solartweaks";
     private static final SecureRandom RANDOM = new SecureRandom();
 
@@ -55,19 +57,11 @@ public final class ClientTags {
     private static volatile boolean syncSoon;
     private static volatile long lastActivity;
     private static volatile UUID self;
-    private static volatile long generation;
-    private static volatile String prefixString;
-    private static volatile Object prefixComponent;
-    private static volatile Method componentAppend;
-    private static volatile Class<?> componentClass;
-    private static volatile boolean componentsBroken;
 
     /** Players on screen, and when we last saw them. */
     private static final Map<UUID, Long> seen = new ConcurrentHashMap<>();
     /** Players the ClientTag server says are running Solar Tweaks (plus ourselves). */
     private static final Set<UUID> tags = ConcurrentHashMap.newKeySet();
-    /** Nametag components we already prefixed, so drawing stays allocation-light. */
-    private static final Map<UUID, Wrapped> wrapped = new ConcurrentHashMap<>();
     private static final Map<String, Boolean> logged = new ConcurrentHashMap<>();
     private static final Map<String, Method> uuidMethods = new ConcurrentHashMap<>();
 
@@ -103,24 +97,6 @@ public final class ClientTags {
 
     // ------------------------------------------------------------------ hooks (game threads)
 
-    /** Prefixes a tab-list player name, or returns it unchanged. */
-    public static String name(String name, Object networkInfo) {
-        if (!enabled || name == null || networkInfo == null) return name;
-        try {
-            rememberLoader(networkInfo);
-            UUID uuid = uuidOf(networkInfo);
-            if (uuid == null) return name;
-            note(uuid);
-            if (!tags.contains(uuid)) return name;
-            String prefix = tagPrefix();
-            if (prefix == null || name.startsWith(prefix)) return name;
-            return prefix + name;
-        } catch (Throwable t) {
-            once("tab name", t);
-            return name;
-        }
-    }
-
     /**
      * The player's UUID if the ClientTag server says they run Solar Tweaks, else null (used by
      * {@link LunarLogoSwap} for the nametag logo). Also counts them as on screen.
@@ -141,106 +117,10 @@ public final class ClientTags {
         return tags.contains(uuid);
     }
 
-    /** Prefixes a Lunar display component, or returns it unchanged. */
-    public static Object componentFor(Object component, Object entity) {
-        if (!enabled || component == null || entity == null) return component;
-        try {
-            rememberLoader(entity);
-            UUID uuid = uuidOf(entity);
-            if (uuid == null) return component;
-            note(uuid);
-            if (!tags.contains(uuid) || componentsBroken) return component;
-            // Their Lunar logo already shows as the Solar logo: no second icon before the name.
-            if (LunarLogoSwap.swapped(uuid)) return component;
-            Wrapped old = wrapped.get(uuid);
-            long g = generation;
-            if (old != null && old.original == component && old.generation == g) return old.tagged;
-            Object prefix = prefix();
-            if (prefix == null) return component;
-            Object tagged = componentAppend.invoke(prefix, component);
-            if (tagged == null) return component;
-            if (wrapped.size() > 8192) wrapped.clear();
-            wrapped.put(uuid, new Wrapped(component, tagged, g));
-            return tagged;
-        } catch (Throwable t) {
-            componentsBroken = true;
-            once("nametag", t);
-            return component;
-        }
-    }
-
     private static void rememberLoader(Object gameObject) {
         if (game == null) {
             ClassLoader loader = gameObject.getClass().getClassLoader();
             if (loader != null) game = loader;
-        }
-    }
-
-    /** The string that goes before a tagged name: the Solar Tweaks logo, or ST if it can't be loaded. */
-    private static String tagPrefix() {
-        String prefix = prefixString;
-        if (prefix != null) return prefix;
-        synchronized (ClientTags.class) {
-            if (prefixString != null) return prefixString;
-            boolean icon = SolarTagIcons.prepare(game);
-            String next = icon
-                    ? "\u00A7c" + SolarTagIcons.ICON + "\u00A7r"
-                    : "\u00A7cST\u00A7r ";
-            prefixString = next;
-            return next;
-        }
-    }
-
-    /** The component to put before a tagged name, built from the tag prefix string. */
-    private static Object prefix() {
-        Object p = prefixComponent;
-        if (p != null) return p;
-        synchronized (ClientTags.class) {
-            if (prefixComponent != null) return prefixComponent;
-            try {
-                String text = tagPrefix();
-                Class<?> loaderClass = Class.forName(
-                        "com.moonsworth.lunar.lib.adventure.text.serializer.legacy.LegacyComponentSerializer",
-                        true, game);
-                Object serializer = loaderClass.getMethod("legacySection").invoke(null);
-                Object icon = loaderClass.getMethod("deserialize", String.class).invoke(serializer, text);
-                Class<?> cc = Class.forName("com.moonsworth.lunar.lib.adventure.text.Component", true, game);
-                Method append = cc.getMethod("append", cc);
-                // Root in the default style: a red icon component appended to an empty root,
-                // so appending the player's own component does not inherit the icon's colour.
-                Object empty = cc.getMethod("empty").invoke(null);
-                Object prefix = append.invoke(empty, icon);
-                componentClass = cc;
-                componentAppend = append;
-                prefixComponent = prefix;
-                return prefix;
-            } catch (Throwable t) {
-                componentsBroken = true;
-                once("prefix component", t);
-                return null;
-            }
-        }
-    }
-
-    /** Draws the Solar Tweaks logo character; called from the FontRenderer hook. */
-    public static float drawChar(Object fontRenderer, char c) {
-        return SolarTagIcons.draw(fontRenderer, c);
-    }
-
-    /** The width of the Solar Tweaks logo character; called from the FontRenderer hook. */
-    public static float charWidth(char c) {
-        return SolarTagIcons.width(c);
-    }
-
-    private static final class Wrapped {
-        final Object original;
-        final Object tagged;
-        final long generation;
-
-        Wrapped(Object original, Object tagged, long generation) {
-            this.original = original;
-            this.tagged = tagged;
-            this.generation = generation;
         }
     }
 
@@ -353,8 +233,6 @@ public final class ClientTags {
         if (r.status == 401) {
             token = null;
             tags.clear();
-            wrapped.clear();
-            generation++;
             return false;
         }
         if (r.status != 200) throw new IOException("sync answered " + r.status);
@@ -379,8 +257,6 @@ public final class ClientTags {
         if (!next.equals(tags)) {
             tags.clear();
             tags.addAll(next);
-            wrapped.clear();
-            generation++;
         }
         return true;
     }
@@ -420,14 +296,12 @@ public final class ClientTags {
         String t = token;
         if (t != null) {
             try {
-                post("/v1/leave", "{}", t);
+                post("/v1/leave", "{}", t, LEAVE_TIMEOUT_MS, LEAVE_TIMEOUT_MS);
             } catch (Throwable ignored) {
                 // best effort; presence expires on the server by itself
             }
         }
         tags.clear();
-        wrapped.clear();
-        generation++;
         syncSoon = false;
     }
 
@@ -452,10 +326,14 @@ public final class ClientTags {
     }
 
     private static Http post(String path, String json, String bearer) throws IOException {
+        return post(path, json, bearer, 8_000, 15_000);
+    }
+
+    private static Http post(String path, String json, String bearer, int connectTimeoutMs, int readTimeoutMs) throws IOException {
         HttpURLConnection c = (HttpURLConnection) new URL(server + path).openConnection();
         c.setRequestMethod("POST");
-        c.setConnectTimeout(8_000);
-        c.setReadTimeout(15_000);
+        c.setConnectTimeout(connectTimeoutMs);
+        c.setReadTimeout(readTimeoutMs);
         c.setInstanceFollowRedirects(false);
         c.setRequestProperty("User-Agent", userAgent);
         c.setRequestProperty("Accept", "application/json");

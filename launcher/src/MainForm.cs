@@ -22,6 +22,9 @@ namespace SolarLauncher
         readonly NumericUpDown memory = new NumericUpDown(), width = new NumericUpDown(), height = new NumericUpDown();
         readonly CheckBox fullscreen = new CheckBox(), solar = new CheckBox(), useApi = new CheckBox();
         readonly Button launchBtn = new Button(), checkBtn = new Button(), cmdBtn = new Button(), signInBtn = new Button();
+        readonly ListView modList = new ListView();
+        readonly Label modsNote = new Label();
+        readonly Button importModsBtn = new Button(), refreshModsBtn = new Button(), openModsBtn = new Button();
         readonly TabControl tabs = new TabControl();
         readonly System.Windows.Forms.Timer tail = new System.Windows.Forms.Timer();
         IpcServer ipc;
@@ -30,6 +33,7 @@ namespace SolarLauncher
         volatile bool busy;
         volatile bool cancelSignIn;
         int gamePid;
+        bool loadingMods;
 
         public MainForm()
         {
@@ -45,15 +49,18 @@ namespace SolarLauncher
             launchTab.Controls.Add(BuildLaunchTab());
             TabPage logTab = new TabPage("Log");
             logTab.Controls.Add(BuildLogTab());
+            TabPage modsTab = new TabPage("Mods");
+            modsTab.Controls.Add(BuildModsTab());
             tabs.Dock = DockStyle.Fill;
-            tabs.TabPages.Add(launchTab); tabs.TabPages.Add(solarTab); tabs.TabPages.Add(logTab);
+            tabs.TabPages.Add(launchTab); tabs.TabPages.Add(solarTab); tabs.TabPages.Add(logTab); tabs.TabPages.Add(modsTab);
+            tabs.SelectedIndexChanged += (s, e) => { if (tabs.SelectedTab == modsTab) RefreshMods(); };
             Controls.Add(tabs);
 
             tail.Interval = 500;
             tail.Tick += (s, e) => TailTick();
             tail.Start();
 
-            Load += (s, e) => { editor.LoadConfig(); LoadSettingsToUi(); RefreshAccountLabel(); };
+            Load += (s, e) => { editor.LoadConfig(); LoadSettingsToUi(); RefreshAccountLabel(); RefreshMods(); };
             FormClosing += OnClosing;
         }
 
@@ -103,7 +110,7 @@ namespace SolarLauncher
             cmdBtn.Text = "Show command (dry run)"; cmdBtn.AutoSize = true; cmdBtn.Click += (s, e) => ShowCommand();
             launchBtn.Text = "Launch"; launchBtn.Width = 140; launchBtn.Height = 34; launchBtn.Font = new Font(Font, FontStyle.Bold);
             launchBtn.Click += (s, e) => Launch();
-            Button saveBtn = new Button(); saveBtn.Text = "Save options"; saveBtn.AutoSize = true; saveBtn.Click += (s, e) => { UiToSettings(); settings.Save(); Log("Saved launcher options."); };
+            Button saveBtn = new Button(); saveBtn.Text = "Save options"; saveBtn.AutoSize = true; saveBtn.Click += (s, e) => { UiToSettings(); settings.Save(); Log("Saved launcher options."); RefreshMods(); };
             Row(t, "", Flow(launchBtn, cmdBtn, checkBtn, saveBtn));
 
             Label note = new Label();
@@ -145,6 +152,156 @@ namespace SolarLauncher
             top.Controls.Add(open); top.Controls.Add(gameLogs); top.Controls.Add(clear);
             p.Controls.Add(logBox); p.Controls.Add(top);
             return p;
+        }
+
+        Control BuildModsTab()
+        {
+            TableLayoutPanel t = new TableLayoutPanel();
+            t.Dock = DockStyle.Fill; t.ColumnCount = 1; t.RowCount = 3; t.Padding = new Padding(10);
+            t.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            t.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            t.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+            FlowLayoutPanel top = new FlowLayoutPanel(); top.AutoSize = true; top.WrapContents = true; top.Margin = new Padding(0);
+            importModsBtn.Text = "Import mod(s)..."; importModsBtn.AutoSize = true;
+            importModsBtn.Click += (s, e) => ImportMods();
+            refreshModsBtn.Text = "Refresh"; refreshModsBtn.AutoSize = true;
+            refreshModsBtn.Click += (s, e) => RefreshMods();
+            openModsBtn.Text = "Open mods folder"; openModsBtn.AutoSize = true;
+            openModsBtn.Click += (s, e) => OpenModsFolder();
+            top.Controls.Add(importModsBtn); top.Controls.Add(refreshModsBtn); top.Controls.Add(openModsBtn);
+
+            modsNote.AutoSize = true; modsNote.MaximumSize = new Size(760, 0); modsNote.ForeColor = SystemColors.GrayText;
+            modsNote.Margin = new Padding(0, 6, 0, 6);
+
+            modList.Dock = DockStyle.Fill; modList.View = View.Details; modList.CheckBoxes = true;
+            modList.FullRowSelect = true; modList.HeaderStyle = ColumnHeaderStyle.Nonclickable;
+            modList.Columns.Add("Mod", 430); modList.Columns.Add("State", 80); modList.Columns.Add("Size", 80);
+            modList.ItemChecked += (s, e) => ModItemChecked(e);
+
+            t.Controls.Add(top, 0, 0);
+            t.Controls.Add(modsNote, 0, 1);
+            t.Controls.Add(modList, 0, 2);
+            return t;
+        }
+
+        void RefreshMods()
+        {
+            if (loadingMods) return;
+            loadingMods = true;
+            try
+            {
+                UiToSettings();
+                modList.BeginUpdate();
+                modList.Items.Clear();
+                JObj info = Mods.Json(settings);
+                bool supported = info.Bool("supported", false);
+                string module = info.Str("module") ?? "";
+                if (!supported)
+                {
+                    modsNote.Text = "Mods are loaded only with the Forge game module (current module: " + module +
+                        "). Set Game module to forge on the Launch tab, save options, then refresh.";
+                    importModsBtn.Enabled = refreshModsBtn.Enabled = openModsBtn.Enabled = false;
+                }
+                else
+                {
+                    modsNote.Text = "Forge mods folder: " + (info.Str("directory") ?? Mods.ModsDir(settings)) +
+                        ". Enabled mods end in .jar/.zip; disabled ones end in .disabled. Changes apply the next time Forge starts.";
+                    importModsBtn.Enabled = refreshModsBtn.Enabled = openModsBtn.Enabled = true;
+                    JArr arr = info.Arr("mods");
+                    if (arr != null)
+                    {
+                        foreach (object o in arr)
+                        {
+                            JObj m = o as JObj;
+                            if (m == null) continue;
+                            ListViewItem it = new ListViewItem(m.Str("name") ?? "");
+                            it.Tag = m.Str("file");
+                            bool on = m.Bool("enabled", false);
+                            it.Checked = on;
+                            it.SubItems.Add(on ? "enabled" : "disabled");
+                            it.SubItems.Add(FormatSize(m.Int("size", 0)));
+                            modList.Items.Add(it);
+                        }
+                    }
+                }
+            }
+            catch (Exception e) { Log("Could not read mods: " + e.Message); }
+            finally
+            {
+                modList.EndUpdate();
+                loadingMods = false;
+            }
+        }
+
+        void ModItemChecked(ItemCheckedEventArgs e)
+        {
+            if (loadingMods) return;
+            string file = e.Item.Tag as string;
+            if (file == null) return;
+            bool enable = e.Item.Checked;
+            try
+            {
+                UiToSettings();
+                Mods.SetEnabled(settings, file, enable, Log);
+            }
+            catch (Exception ex)
+            {
+                Log("Could not toggle " + file + ": " + ex.Message);
+                MessageBox.Show(this, ex.Message, "Solar Launcher", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            BeginInvoke(new Action(RefreshMods));
+        }
+
+        void ImportMods()
+        {
+            UiToSettings();
+            if (!Mods.IsForge(settings))
+            {
+                MessageBox.Show(this, "Mods are imported only for the Forge game module. Set Game module to forge and save options first.",
+                    "Solar Launcher", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            using (OpenFileDialog d = new OpenFileDialog())
+            {
+                d.Title = "Choose Forge mod(s)";
+                d.Filter = "Forge mods (*.jar;*.zip)|*.jar;*.zip|All files|*.*";
+                d.Multiselect = true;
+                if (d.ShowDialog(this) != DialogResult.OK) return;
+                int ok = 0;
+                foreach (string f in d.FileNames)
+                {
+                    try { Mods.Import(settings, f, Log); ok++; }
+                    catch (Exception ex)
+                    {
+                        Log("Could not import " + Path.GetFileName(f) + ": " + ex.Message);
+                        MessageBox.Show(this, ex.Message, "Solar Launcher", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    }
+                }
+                Log("Imported " + ok + " mod(s).");
+                RefreshMods();
+            }
+        }
+
+        void OpenModsFolder()
+        {
+            UiToSettings();
+            if (!Mods.IsForge(settings))
+            {
+                MessageBox.Show(this, "Mods are managed only for the Forge game module. Set Game module to forge and save options first.",
+                    "Solar Launcher", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            string dir = Mods.ModsDir(settings);
+            Directory.CreateDirectory(dir);
+            Process.Start("explorer.exe", dir);
+        }
+
+        static string FormatSize(long n)
+        {
+            if (n >= 1048576) return (n / 1048576.0).ToString("0.0") + " MB";
+            if (n >= 1024) return (n / 1024.0).ToString("0") + " KB";
+            return n + " B";
         }
 
         // ---------------------------------------------------------------- settings <-> UI

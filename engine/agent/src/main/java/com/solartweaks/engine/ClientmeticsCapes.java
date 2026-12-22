@@ -49,6 +49,8 @@ public final class ClientmeticsCapes {
     private static final int MAX_FRAMES = 64;
     private static final int MAX_WIDTH = 2048;
     private static final int MAX_BYTES = 12 << 20;
+    /** Shutdown hooks must not hold the game's process open; leave is best effort. */
+    private static final int LEAVE_TIMEOUT_MS = 1_500;
 
     private static volatile boolean enabled;
     private static volatile String server = "https://clientmetics.fluffykiwi.net";
@@ -95,11 +97,16 @@ public final class ClientmeticsCapes {
 
     // ------------------------------------------------------------------ render thread
 
+    /** The game's class loader, learned from the agent's transformer when the first game class loads. */
+    static void noteGameLoader(ClassLoader loader) {
+        if (loader != null && game == null) game = loader;
+    }
+
     /** The cape texture (a ResourceLocation) for a player, or null to leave the cape to the game. */
     public static Object capeFor(Object player) {
         if (!enabled || player == null) return null;
         try {
-            if (game == null) start(player.getClass().getClassLoader());
+            if (worker == null) start(player.getClass().getClassLoader());
             UUID uuid = (UUID) Mc.getUniqueID(player);
             if (uuid == null) return null;
             if (seen.put(uuid, System.currentTimeMillis()) == null) syncSoon = true;
@@ -135,8 +142,8 @@ public final class ClientmeticsCapes {
     }
 
     private static synchronized void start(ClassLoader loader) {
-        if (game != null) return;
-        game = loader;
+        if (loader != null && game == null) game = loader;
+        if (worker != null || game == null) return;
         Thread t = new Thread(ClientmeticsCapes::loop, "Solar Clientmetics capes");
         t.setDaemon(true);
         worker = t;
@@ -281,7 +288,7 @@ public final class ClientmeticsCapes {
         String t = token;
         if (t == null) return;
         try {
-            post("/v1/leave", "{}", t);
+            post("/v1/leave", "{}", t, LEAVE_TIMEOUT_MS, LEAVE_TIMEOUT_MS);
         } catch (Throwable ignored) {
             // best effort while the game closes
         }
@@ -367,6 +374,7 @@ public final class ClientmeticsCapes {
             }
             webWanted = System.currentTimeMillis();
             if (!synced) syncSoon = true;
+            if (worker == null && game != null) start(game);
             if (logged.putIfAbsent("web", Boolean.TRUE) == null) log("locker panel connected (" + p + ")");
             String[] seg = p.split("/");
             String last = seg[seg.length - 1];
@@ -668,11 +676,19 @@ public final class ClientmeticsCapes {
         return request("POST", path, json, bearer);
     }
 
+    private static Http post(String path, String json, String bearer, int connectTimeoutMs, int readTimeoutMs) throws IOException {
+        return request("POST", path, json, bearer, connectTimeoutMs, readTimeoutMs);
+    }
+
     private static Http request(String method, String path, String json, String bearer) throws IOException {
+        return request(method, path, json, bearer, 8_000, 15_000);
+    }
+
+    private static Http request(String method, String path, String json, String bearer, int connectTimeoutMs, int readTimeoutMs) throws IOException {
         HttpURLConnection c = (HttpURLConnection) new URL(server + path).openConnection();
         c.setRequestMethod(method);
-        c.setConnectTimeout(8_000);
-        c.setReadTimeout(15_000);
+        c.setConnectTimeout(connectTimeoutMs);
+        c.setReadTimeout(readTimeoutMs);
         c.setInstanceFollowRedirects(false);
         c.setRequestProperty("User-Agent", userAgent);
         c.setRequestProperty("Accept", "application/json, image/png");

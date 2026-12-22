@@ -35,6 +35,7 @@ enum SettingsSection {
 enum Tab {
     Home,
     Solar,
+    Mods,
     Customize,
     Settings,
     Logs,
@@ -119,6 +120,10 @@ struct App {
     solar_update_manual: bool,
     solar_update_progress: Option<u32>,
     settings_section: SettingsSection,
+    /// The last answer from ui-mods (supported, module, directory, mods).
+    mods: Option<Value>,
+    /// True once a mods request was started; stops a failed request being retried every frame.
+    mods_requested: bool,
 }
 
 impl App {
@@ -179,6 +184,8 @@ impl App {
             solar_update_manual: false,
             solar_update_progress: None,
             settings_section: SettingsSection::Lunar,
+            mods: None,
+            mods_requested: false,
         };
         if !app.engine.available() {
             app.error = Some(format!(
@@ -211,7 +218,15 @@ impl App {
             || self.jobs.keys().any(|k| {
                 matches!(
                     k,
-                    JobKind::Launch | JobKind::Check | JobKind::DryRun | JobKind::SignIn | JobKind::SwitchAccount | JobKind::RemoveAccount
+                    JobKind::Launch
+                        | JobKind::Check
+                        | JobKind::DryRun
+                        | JobKind::SignIn
+                        | JobKind::SwitchAccount
+                        | JobKind::RemoveAccount
+                        | JobKind::Mods
+                        | JobKind::ModImport
+                        | JobKind::ModToggle
                 )
             })
     }
@@ -383,6 +398,12 @@ impl App {
                     self.load_config();
                 }
             }
+            "MODS" => {
+                if let Ok(v) = serde_json::from_str::<Value>(&p) {
+                    self.mods = Some(v);
+                    self.mods_requested = false;
+                }
+            }
             "COMMAND" => {
                 if let Ok(v) = serde_json::from_str::<Value>(&p) {
                     self.command = v.get("lines").and_then(|l| l.as_str()).map(String::from);
@@ -461,6 +482,12 @@ impl App {
                     // the installer replaces this program's files, so get out of its way
                     self.push_log(OK, "The Solar Tweaks Reborn installer is open. Closing the launcher so it can update.".into());
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+                if kind == JobKind::ModImport {
+                    self.toast(ctx, "Mod imported.", OK);
+                }
+                if kind == JobKind::ModToggle {
+                    self.toast(ctx, "Mod updated.", OK);
                 }
             }
             _ => {}
@@ -976,12 +1003,18 @@ impl App {
                     for (t, name) in [
                         (Tab::Home, "HOME"),
                         (Tab::Solar, "SOLAR ENGINE"),
+                        (Tab::Mods, "MODS"),
                         (Tab::Customize, "CUSTOMIZE"),
                         (Tab::Settings, "SETTINGS"),
                         (Tab::Logs, "LOGS"),
                     ] {
                         if nav_tab(ui, name, self.tab == t).clicked() {
                             self.tab = t;
+                            if t == Tab::Mods {
+                                self.mods = None;
+                                self.mods_requested = true;
+                                self.run(JobKind::Mods, ui.ctx());
+                            }
                         }
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| self.account_pill(ui));
@@ -1214,7 +1247,13 @@ impl App {
         ui.scope_builder(egui::UiBuilder::new().max_rect(cards), |ui| {
             ui.columns(3, |cols| {
                 let gs = |k: &str| s.get(k).map(|v| v.as_str().map(String::from).unwrap_or_else(|| v.to_string())).unwrap_or_default();
-                info_card(&mut cols[0], "Profile", &gs("profileName"), &format!("{} · {} branch", gs("module"), gs("branch")));
+                let open_lunar = gs("launchMethod").eq_ignore_ascii_case("openlunar");
+                info_card(
+                    &mut cols[0],
+                    "Profile",
+                    &gs("profileName"),
+                    &if open_lunar { "OpenLunar · direct".to_string() } else { format!("{} · {} branch", gs("module"), gs("branch")) },
+                );
                 info_card(
                     &mut cols[1],
                     "Performance",
@@ -1390,6 +1429,38 @@ impl App {
                     return;
                 }
                 let s = &mut self.settings;
+                card(ui, "Client", |ui| {
+                    let is_open = s.get("launchMethod").and_then(|v| v.as_str()).unwrap_or("lunar").eq_ignore_ascii_case("openlunar");
+                    ui.horizontal(|ui| {
+                        if ui.selectable_label(!is_open, RichText::new("  Normal Lunar  ").font(bold(15.0))).clicked() {
+                            s.insert("launchMethod".into(), Value::String("lunar".into()));
+                        }
+                        if ui.selectable_label(is_open, RichText::new("  OpenLunar  ").font(bold(15.0))).clicked() {
+                            s.insert("launchMethod".into(), Value::String("openlunar".into()));
+                        }
+                    });
+                    ui.add_space(4.0);
+                    if is_open {
+                        ui.label(
+                            RichText::new(
+                                "Launches an OpenLunar instance directly (no Prism), with the Solar Engine attached. \
+                                 Create and launch an OpenLunar instance once so its files are installed; memory, window \
+                                 size, fullscreen and the join-server option below still apply. (Profile, branch and JRE do not.)",
+                            )
+                            .size(12.0)
+                            .color(MUTED),
+                        );
+                        ui.add_space(4.0);
+                        text_row(ui, s, "openLunarInstanceDir", "OpenLunar instance folder", "blank = auto-detect from Prism / PolyMC");
+                    } else {
+                        ui.label(
+                            RichText::new("The normal launch: Solar Tweaks Reborn launches Lunar directly from your installed Lunar files.")
+                                .size(12.0)
+                                .color(MUTED),
+                        );
+                    }
+                });
+                ui.add_space(8.0);
                 ui.columns(2, |cols| {
                     card(&mut cols[0], "Game", |ui| {
                         if profiles.is_empty() {
@@ -1917,6 +1988,213 @@ impl App {
         }
     }
 
+    // ----------------------------------------------------------------- mods
+    fn run_mod_import(&mut self, path: &str, ctx: &egui::Context) {
+        if self.jobs.contains_key(&JobKind::ModImport) {
+            return;
+        }
+        match self.engine.start_with_args(JobKind::ModImport, &[path.to_string()], self.tx.clone(), ctx.clone()) {
+            Ok(j) => {
+                self.jobs.insert(JobKind::ModImport, j);
+            }
+            Err(e) => self.push_log(BAD, e),
+        }
+    }
+
+    fn run_mod_toggle(&mut self, file: &str, enable: bool, ctx: &egui::Context) {
+        if self.jobs.contains_key(&JobKind::ModToggle) {
+            return;
+        }
+        let args = [file.to_string(), enable.to_string()];
+        match self.engine.start_with_args(JobKind::ModToggle, &args, self.tx.clone(), ctx.clone()) {
+            Ok(j) => {
+                self.jobs.insert(JobKind::ModToggle, j);
+            }
+            Err(e) => self.push_log(BAD, e),
+        }
+    }
+
+    fn mods_page(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        if self.mods.is_none() && !self.mods_requested && !self.jobs.contains_key(&JobKind::Mods) {
+            self.mods_requested = true;
+            self.run(JobKind::Mods, &ctx);
+        }
+        ui.label(RichText::new("Mods").font(bold(24.0)));
+        ui.add_space(6.0);
+        let mod_job = self.jobs.contains_key(&JobKind::Mods)
+            || self.jobs.contains_key(&JobKind::ModImport)
+            || self.jobs.contains_key(&JobKind::ModToggle);
+        let game_busy = self.game_running || self.jobs.contains_key(&JobKind::Launch);
+        let current_module = self.settings.get("module").and_then(|v| v.as_str()).unwrap_or("").to_string();
+
+        let Some(mods) = self.mods.clone() else {
+            ui.add_space(20.0);
+            let text = if self.mods_requested && !self.jobs.contains_key(&JobKind::Mods) {
+                "Could not read mods. See Logs, then Refresh."
+            } else {
+                "Loading mods…"
+            };
+            ui.label(RichText::new(text).color(MUTED));
+            return;
+        };
+        let supported = mods.get("supported").and_then(Value::as_bool).unwrap_or(false);
+        let module = mods.get("module").and_then(Value::as_str).unwrap_or("").to_string();
+        let directory = mods.get("directory").and_then(Value::as_str).unwrap_or("").to_string();
+        let list = mods.get("mods").and_then(Value::as_array).cloned().unwrap_or_default();
+
+        if !current_module.is_empty() && !current_module.eq_ignore_ascii_case(&module) {
+            ui.colored_label(
+                WARN,
+                "The game module changed in this window. Save Settings, then Refresh to see the right mods folder.",
+            );
+            ui.add_space(6.0);
+        }
+
+        let mut refresh = false;
+        let mut import = false;
+        let mut open_dir: Option<String> = None;
+        let mut open_settings = false;
+        let mut switch_forge = false;
+        let mut toggles: Vec<(String, bool)> = Vec::new();
+        card(ui, "Forge mods", |ui| {
+            if !supported {
+                ui.label(
+                    RichText::new(format!(
+                        "Mods are loaded only with the Forge game module; the current module is \"{module}\"."
+                    ))
+                    .size(13.0)
+                    .color(MUTED),
+                );
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new("Switch Game module to forge on Settings → Lunar, save, then refresh.")
+                        .size(12.5)
+                        .color(MUTED),
+                );
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if ui
+                        .add(primary_button("Use Forge module"))
+                        .on_hover_text("Sets Game module to forge and saves the launcher settings.")
+                        .clicked()
+                    {
+                        switch_forge = true;
+                    }
+                    if ui.add(ghost_button("Open Settings")).clicked() {
+                        open_settings = true;
+                    }
+                });
+            } else {
+                ui.label(
+                    RichText::new(format!("{} mod(s) in {}", list.len(), short_path(&directory)))
+                        .size(12.5)
+                        .color(MUTED),
+                );
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if ui
+                        .add_enabled(!mod_job && !game_busy, primary_button("Import mod…"))
+                        .on_disabled_hover_text(if game_busy { "Close the game first." } else { "Working…" })
+                        .clicked()
+                    {
+                        import = true;
+                    }
+                    if ui.add_enabled(!mod_job, ghost_button("Refresh")).clicked() {
+                        refresh = true;
+                    }
+                    if ui.add_enabled(!mod_job, ghost_button("Open mods folder")).clicked() {
+                        open_dir = Some(directory.clone());
+                    }
+                });
+                if game_busy {
+                    ui.add_space(4.0);
+                    ui.label(RichText::new("Close the game before importing or toggling mods.").size(12.5).color(WARN));
+                }
+                ui.add_space(8.0);
+                if list.is_empty() {
+                    ui.label(
+                        RichText::new("No mods in this folder yet. Import a .jar/.zip, or put files in the folder.")
+                            .size(13.0)
+                            .color(MUTED),
+                    );
+                } else {
+                    for m in &list {
+                        let file = m.get("file").and_then(Value::as_str).unwrap_or("").to_string();
+                        let name = m.get("name").and_then(Value::as_str).unwrap_or(&file).to_string();
+                        let on = m.get("enabled").and_then(Value::as_bool).unwrap_or(false);
+                        let size = m.get("size").and_then(Value::as_u64).unwrap_or(0);
+                        ui.add_enabled_ui(!mod_job && !game_busy, |ui| {
+                            ui.horizontal(|ui| {
+                                let mut b = on;
+                                if toggle(ui, &mut b).changed() {
+                                    toggles.push((file.clone(), b));
+                                }
+                                ui.vertical(|ui| {
+                                    ui.spacing_mut().item_spacing.y = 0.0;
+                                    ui.label(RichText::new(&name).size(14.0));
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "{} · {}",
+                                            if on { "enabled" } else { "disabled" },
+                                            human_size(size)
+                                        ))
+                                        .size(11.5)
+                                        .color(MUTED),
+                                    );
+                                });
+                            });
+                        });
+                    }
+                }
+                ui.add_space(6.0);
+                ui.label(
+                    RichText::new("A mod toggled here loads (or stops loading) the next time Forge starts.")
+                        .size(12.0)
+                        .color(MUTED),
+                );
+            }
+        });
+
+        if refresh {
+            self.mods = None;
+            self.mods_requested = true;
+            self.run(JobKind::Mods, &ctx);
+        }
+        if import {
+            if let Some(p) = win::open_file_dialog(
+                "Choose a Forge mod",
+                "Forge mods (*.jar;*.zip)|*.jar;*.zip|All files|*.*",
+            ) {
+                self.run_mod_import(&p.to_string_lossy(), &ctx);
+            }
+        }
+        if let Some(dir) = open_dir {
+            let path = PathBuf::from(dir);
+            let _ = std::fs::create_dir_all(&path);
+            self.open_path(&ctx, &path);
+        }
+        if open_settings {
+            self.tab = Tab::Settings;
+            self.settings_section = SettingsSection::Lunar;
+        }
+        if switch_forge {
+            self.settings.insert("module".into(), Value::String("forge".into()));
+            match self.save_settings() {
+                Ok(()) => {
+                    self.push_log(OK, "Game module set to forge.".into());
+                    self.mods = None;
+                    self.mods_requested = true;
+                    self.run(JobKind::Mods, &ctx);
+                }
+                Err(e) => self.toast(&ctx, &format!("Could not save options: {e}"), BAD),
+            }
+        }
+        for (file, enable) in toggles {
+            self.run_mod_toggle(&file, enable, &ctx);
+        }
+    }
+
     // ----------------------------------------------------------------- logs
     fn logs(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
@@ -2290,6 +2568,7 @@ impl eframe::App for App {
             match self.tab {
                 Tab::Home => self.home(ui),
                 Tab::Solar => self.solar(ui),
+                Tab::Mods => self.mods_page(ui),
                 Tab::Customize => self.customize(ui),
                 Tab::Settings => self.settings_page(ui),
                 Tab::Logs => self.logs(ui),
@@ -2450,6 +2729,16 @@ fn short_path(p: &str) -> String {
         format!("…\\{}", parts[parts.len() - 4..].join("\\"))
     } else {
         p.to_string()
+    }
+}
+
+fn human_size(n: u64) -> String {
+    if n >= 1_048_576 {
+        format!("{:.1} MB", n as f64 / 1_048_576.0)
+    } else if n >= 1024 {
+        format!("{:.0} KB", n as f64 / 1024.0)
+    } else {
+        format!("{n} B")
     }
 }
 

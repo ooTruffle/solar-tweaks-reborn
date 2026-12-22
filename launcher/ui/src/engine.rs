@@ -20,6 +20,12 @@ pub enum JobKind {
     SolarUpdate,
     /// Downloads that release's installer and starts it.
     SolarInstall,
+    /// Lists the Forge mods folder.
+    Mods,
+    /// Imports a mod into the Forge mods folder.
+    ModImport,
+    /// Enables or disables a Forge mod.
+    ModToggle,
     /// Local background work (PowerShell), not a solar-cli command.
     Verify,
     /// Local logo/script work (PowerShell), not a solar-cli command.
@@ -105,6 +111,9 @@ impl Engine {
             JobKind::RemoveAccount => "ui-remove",
             JobKind::SolarUpdate => "ui-solar-update",
             JobKind::SolarInstall => "ui-solar-install",
+            JobKind::Mods => "ui-mods",
+            JobKind::ModImport => "ui-mod-import",
+            JobKind::ModToggle => "ui-mod-toggle",
             JobKind::Verify | JobKind::Customize => return Err("local job".into()),
         };
         let mut c = Command::new(&self.cli);

@@ -39,6 +39,14 @@ if (-not $NoBuild) {
         if ($LASTEXITCODE -ne 0) { throw 'The engine build failed.' }
     } finally { Pop-Location }
 
+    Step 'Badlion engine'
+    Push-Location (Join-Path $root 'badlion-engine')
+    try {
+        $env:JAVA_HOME = $JavaHome
+        & .\gradlew.bat -q :agent:shadowJar --no-daemon
+        if ($LASTEXITCODE -ne 0) { throw 'The Badlion engine build failed.' }
+    } finally { Pop-Location }
+
     Step 'Launcher'
     & cmd /c (Join-Path $root 'launcher\build.cmd')
     if ($LASTEXITCODE -ne 0) { throw 'The launcher build failed.' }
@@ -47,15 +55,25 @@ if (-not $NoBuild) {
 $jar = Get-ChildItem (Join-Path $root 'engine\agent\build\libs') -Filter 'solar-engine-modern-*.jar' |
     Sort-Object LastWriteTime -Descending | Select-Object -First 1
 if (-not $jar) { throw 'The engine jar was not built.' }
+$badlionJar = Get-ChildItem (Join-Path $root 'badlion-engine\agent\build\libs') -Filter 'Solar-Engine-Badlion-*.jar' |
+    Sort-Object LastWriteTime -Descending | Select-Object -First 1
+if (-not $badlionJar) { throw 'The Badlion engine jar was not built.' }
 if (-not (Test-Path (Join-Path $root 'launcher\solar-cli.exe'))) { throw 'The launcher was not built.' }
 
 Step 'Runtime files'
 Copy-Item -LiteralPath $jar.FullName -Destination (Join-Path $root 'solar-engine-modern.jar') -Force
 Copy-Item -LiteralPath $jar.FullName -Destination (Join-Path $targetFull 'solar-engine-modern.jar') -Force
+Copy-Item -LiteralPath $badlionJar.FullName -Destination (Join-Path $root 'solar-engine-badlion.jar') -Force
+Copy-Item -LiteralPath $badlionJar.FullName -Destination (Join-Path $targetFull 'solar-engine-badlion.jar') -Force
 foreach ($f in 'enable-solar.ps1', 'import-overlay.ps1', 'make-logo.ps1', 'verify.ps1', 'README.md') {
     Copy-Item -LiteralPath (Join-Path $root $f) -Destination (Join-Path $targetFull $f) -Force
 }
 Copy-Item -LiteralPath (Join-Path $root 'engine\LICENSE.md') -Destination (Join-Path $targetFull 'LICENSE.md') -Force
+if (-not (Test-Path -LiteralPath (Join-Path $targetFull 'config-badlion.json'))) {
+    Copy-Item -LiteralPath (Join-Path $root 'config-badlion.json') -Destination (Join-Path $targetFull 'config-badlion.json') -Force
+}
+Copy-Item -LiteralPath (Join-Path $root 'badlion-engine\LICENSE.md') -Destination (Join-Path $targetFull 'BADLION-ENGINE-LICENSE.md') -Force
+Copy-Replace (Join-Path $root 'openbadlion-runtime') (Join-Path $targetFull 'openbadlion-runtime')
 if (-not (Test-Path (Join-Path $targetFull 'config.json'))) {
     Copy-Item -LiteralPath (Join-Path $root 'config.json') -Destination (Join-Path $targetFull 'config.json') -Force
 }
@@ -92,6 +110,10 @@ $schema = 'engine\agent\src\main\kotlin\com\solartweaks\engine\Configuration.kt'
 $schemaDest = Join-Path $targetFull $schema
 New-Item -ItemType Directory -Force -Path (Split-Path $schemaDest) | Out-Null
 Copy-Item -LiteralPath (Join-Path $root $schema) -Destination $schemaDest -Force
+$badlionSchema = 'badlion-engine\agent\src\main\kotlin\com\solartweaks\engine\Configuration.kt'
+$badlionSchemaDest = Join-Path $targetFull $badlionSchema
+New-Item -ItemType Directory -Force -Path (Split-Path $badlionSchemaDest) | Out-Null
+Copy-Item -LiteralPath (Join-Path $root $badlionSchema) -Destination $badlionSchemaDest -Force
 
 Step 'Prune duplicate sources'
 foreach ($rel in 'src\solar-engine-src', 'launcher\src', 'launcher\ui', 'launcher\build.cmd') {

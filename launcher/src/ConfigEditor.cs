@@ -84,7 +84,7 @@ namespace SolarLauncher
             Button save = new Button(); save.Text = "Save config.json"; save.Width = 130; save.Click += (s, e) => Save();
             Button reload = new Button(); reload.Text = "Reload"; reload.Width = 80; reload.Click += (s, e) => LoadConfig();
             Button open = new Button(); open.Text = "Open folder"; open.Width = 90;
-            open.Click += (s, e) => { try { System.Diagnostics.Process.Start("explorer.exe", "/select,\"" + settings().ConfigPath + "\""); } catch { } };
+            open.Click += (s, e) => { try { System.Diagnostics.Process.Start("explorer.exe", "/select,\"" + settings().ActiveConfigPath + "\""); } catch { } };
             top.Controls.Add(save); top.Controls.Add(reload); top.Controls.Add(open);
             header.AutoSize = true; header.Padding = new Padding(8, 8, 0, 0);
             top.Controls.Add(header);
@@ -100,11 +100,11 @@ namespace SolarLauncher
             scroll.Controls.Clear();
             savers.Clear();
             schema = null;
-            try { if (File.Exists(s.SchemaPath)) schema = ConfigSchema.Load(s.SchemaPath); }
+            try { if (File.Exists(s.ActiveSchemaPath)) schema = ConfigSchema.Load(s.ActiveSchemaPath); }
             catch (Exception e) { log("Could not read the config schema (" + e.Message + "); showing config.json as-is."); }
             try
             {
-                string text = File.Exists(s.ConfigPath) ? Util.ReadText(s.ConfigPath) : "";
+                string text = File.Exists(s.ActiveConfigPath) ? Util.ReadText(s.ActiveConfigPath) : "";
                 loadedDisk = text;
                 if (text.Trim().Length == 0) text = "{}";
                 indent = Json.DetectIndent(text);
@@ -119,7 +119,7 @@ namespace SolarLauncher
             }
             added = schema == null ? 0 : ConfigSchema.AddMissing(root, schema.Root);
             baseline = Json.Write(root, indent) + trailing;
-            header.Text = s.ConfigPath + (schema == null ? "   (no schema: descriptions unavailable)" : "") +
+            header.Text = s.ActiveConfigPath + (schema == null ? "   (no schema: descriptions unavailable)" : "") +
                           (added > 0 ? "   " + added + " missing key(s) filled with defaults; Save to write them" : "");
 
             FlowLayoutPanel body = Column();
@@ -262,7 +262,7 @@ namespace SolarLauncher
             if (root == null) { if (always) MessageBox.Show(this, "Nothing loaded.", "Solar Launcher"); return !always; }
             List<string> errors = savers.Select(f => f()).Where(e => e != null).ToList();
             if (errors.Count > 0) { MessageBox.Show(this, string.Join("\n", errors), "Not saved", MessageBoxButtons.OK, MessageBoxIcon.Warning); return false; }
-            string path = settings().ConfigPath;
+            string path = settings().ActiveConfigPath;
             string newText = Json.Write(root, indent) + trailing;
             if (!always && newText == baseline) return true;
             try

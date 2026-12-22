@@ -147,7 +147,7 @@ namespace SolarLauncher
         static int Schema(List<string> a)
         {
             LauncherSettings s = LauncherSettings.Load();
-            ConfigSchema sc = ConfigSchema.Load(Opt(a, "--file") ?? s.SchemaPath);
+            ConfigSchema sc = ConfigSchema.Load(Opt(a, "--file") ?? s.ActiveSchemaPath);
             PrintNode(sc.Root, "");
             Console.WriteLine();
             Console.WriteLine("Defaults as JSON:");
@@ -161,7 +161,7 @@ namespace SolarLauncher
             string inp = a[1], outp = a[2];
             string text = File.ReadAllText(inp);
             JObj root = (JObj)Json.Parse(text);
-            ConfigSchema sc = ConfigSchema.Load(Opt(a, "--file") ?? s.SchemaPath);
+            ConfigSchema sc = ConfigSchema.Load(Opt(a, "--file") ?? s.ActiveSchemaPath);
             int added = ConfigSchema.AddMissing(root, sc.Root);
             string trailing = text.EndsWith("\n") ? "\n" : "";
             File.WriteAllText(outp, Json.Write(root, Json.DetectIndent(text)) + trailing, new UTF8Encoding(false));

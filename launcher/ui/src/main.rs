@@ -73,6 +73,7 @@ struct App {
     settings_baseline: Map<String, Value>,
     schema: Option<Value>,
     cfg: Option<ConfigDoc>,
+    pending_schema_reload: bool,
     jobs: HashMap<JobKind, Job>,
     log: Vec<(Color32, String)>,
     game_log: Vec<String>,
@@ -140,6 +141,7 @@ impl App {
             settings_baseline: Map::new(),
             schema: None,
             cfg: None,
+            pending_schema_reload: false,
             jobs: HashMap::new(),
             log: Vec::new(),
             game_log: Vec::new(),
@@ -267,6 +269,10 @@ impl App {
                     if kind == JobKind::SolarUpdate {
                         self.solar_update_manual = false;
                     }
+                    if kind == JobKind::Schema && self.pending_schema_reload {
+                        self.pending_schema_reload = false;
+                        self.run(JobKind::Schema, ctx);
+                    }
                     if kind == JobKind::SolarInstall {
                         self.solar_update_progress = None;
                         if code.unwrap_or(-1) != 0 {
@@ -393,9 +399,11 @@ impl App {
                 }
             }
             "SCHEMA" => {
-                if let Ok(v) = serde_json::from_str::<Value>(&p) {
-                    self.schema = Some(v);
-                    self.load_config();
+                if !self.pending_schema_reload {
+                    if let Ok(v) = serde_json::from_str::<Value>(&p) {
+                        self.schema = Some(v);
+                        self.load_config();
+                    }
                 }
             }
             "MODS" => {
@@ -498,9 +506,23 @@ impl App {
         if self.cfg.is_some() || self.status.is_none() || self.schema.is_none() {
             return;
         }
-        if let Some(p) = self.setting_str("configPath") {
+        if let Some(p) = self.engine_config_path() {
             self.cfg = Some(ConfigDoc::load(PathBuf::from(p), self.schema.as_ref()));
         }
+    }
+
+    fn is_badlion_launch(&self) -> bool {
+        self.setting_str("launchMethod")
+            .map(|m| m.eq_ignore_ascii_case("openbadlion"))
+            .unwrap_or(false)
+    }
+
+    fn engine_config_key(&self) -> &'static str {
+        if self.is_badlion_launch() { "badlionConfigPath" } else { "configPath" }
+    }
+
+    fn engine_config_path(&self) -> Option<String> {
+        self.setting_str(self.engine_config_key())
     }
 
     fn setting_str(&self, k: &str) -> Option<String> {
@@ -599,6 +621,10 @@ impl App {
 
     // ----------------------------------------------------------------- verify tweaks
     fn run_verify(&mut self, ctx: &egui::Context, all: bool) {
+        if self.is_badlion_launch() {
+            self.toast(ctx, "Verify tweaks is only available for the Lunar engine.", BAD);
+            return;
+        }
         let Some(script) = self.status_str("verifyScript").map(PathBuf::from) else {
             self.toast(ctx, "verify.ps1 was not found (wait for the status to load).", BAD);
             return;
@@ -615,7 +641,7 @@ impl App {
         self.verifying = true;
         self.show_verify = true;
         let mut args: Vec<String> = Vec::new();
-        if let Some(cfg) = self.setting_str("configPath") {
+        if let Some(cfg) = self.engine_config_path() {
             if !cfg.trim().is_empty() {
                 args.push("-Config".into());
                 args.push(cfg);
@@ -943,6 +969,43 @@ impl App {
         Ok(())
     }
 
+    /// Saves the current engine config, then reloads the schema/config for the newly selected engine.
+    fn switch_engine(&mut self, ctx: &egui::Context) {
+        let mut conflict = false;
+        let mut error: Option<String> = None;
+        if let Some(c) = &mut self.cfg {
+            if c.dirty() {
+                if c.changed_on_disk() {
+                    conflict = true;
+                } else if let Err(e) = c.write() {
+                    error = Some(e);
+                }
+            }
+        }
+        if conflict {
+            self.conflict = Some(After::Save);
+            self.toast(ctx, "Save or resolve the engine config before switching engines.", BAD);
+            return;
+        }
+        if let Some(e) = error {
+            self.toast(ctx, &format!("Could not save the engine config: {e}"), BAD);
+            return;
+        }
+        if let Err(e) = self.save_settings() {
+            self.toast(ctx, &format!("Could not save options: {e}"), BAD);
+            return;
+        }
+        self.cfg = None;
+        self.schema = None;
+        if self.jobs.contains_key(&JobKind::Schema) {
+            self.pending_schema_reload = true;
+        } else {
+            self.pending_schema_reload = false;
+            self.run(JobKind::Schema, ctx);
+        }
+        self.toast(ctx, "Switched the engine configuration.", OK);
+    }
+
     /// Saves options and (if edited) config.json, then performs `after`. Asks when config.json was changed elsewhere.
     fn save_then(&mut self, ctx: &egui::Context, after: After, force: bool) {
         if let Err(e) = self.save_settings() {
@@ -1248,11 +1311,14 @@ impl App {
             ui.columns(3, |cols| {
                 let gs = |k: &str| s.get(k).map(|v| v.as_str().map(String::from).unwrap_or_else(|| v.to_string())).unwrap_or_default();
                 let open_lunar = gs("launchMethod").eq_ignore_ascii_case("openlunar");
+                let badlion = gs("launchMethod").eq_ignore_ascii_case("openbadlion");
                 info_card(
                     &mut cols[0],
                     "Profile",
                     &gs("profileName"),
-                    &if open_lunar { "OpenLunar · direct".to_string() } else { format!("{} · {} branch", gs("module"), gs("branch")) },
+                    &if open_lunar { "OpenLunar · direct".to_string() }
+                     else if badlion { "Badlion · OpenBadlion".to_string() }
+                     else { format!("{} · {} branch", gs("module"), gs("branch")) },
                 );
                 info_card(
                     &mut cols[1],
@@ -1264,7 +1330,13 @@ impl App {
                     &mut cols[2],
                     "Solar Engine",
                     if solar_on { "Enabled" } else { "Disabled" },
-                    &if solar_on { format!("{} of {} modules on", enabled_mods.0, enabled_mods.1) } else { "Solar Engine off".into() },
+                    &if badlion {
+                        if solar_on { "Badlion engine attached".to_string() } else { "Badlion engine off".to_string() }
+                    } else if solar_on {
+                        format!("{} of {} modules on", enabled_mods.0, enabled_mods.1)
+                    } else {
+                        "Solar Engine off".into()
+                    },
                 );
             });
         });
@@ -1273,10 +1345,12 @@ impl App {
     // ----------------------------------------------------------------- solar config
     fn solar(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
+        let badlion = self.is_badlion_launch();
         ui.add_space(16.0);
         ui.horizontal(|ui| {
             ui.add_space(24.0);
             ui.label(RichText::new("Solar Engine").font(bold(24.0)));
+            ui.label(RichText::new(if badlion { "Badlion engine" } else { "Lunar engine" }).size(12.5).color(MUTED));
             ui.add_space(8.0);
             let on = self.settings.get("solarEnabled").and_then(|v| v.as_bool()).unwrap_or(true);
             let mut b = on;
@@ -1295,18 +1369,20 @@ impl App {
                 if ui.add(ghost_button("Reload from disk")).clicked() {
                     self.reload_config();
                 }
-                ui.add_enabled_ui(!self.verifying, |ui| {
-                    ui.menu_button(RichText::new("Verify tweaks").size(13.5), |ui| {
-                        if ui.button("This install (lunar.jar + latest bake)").clicked() {
-                            verify_choice = Some(false);
-                            ui.close();
-                        }
-                        if ui.button("This install + every bake cache").clicked() {
-                            verify_choice = Some(true);
-                            ui.close();
-                        }
+                if !badlion {
+                    ui.add_enabled_ui(!self.verifying, |ui| {
+                        ui.menu_button(RichText::new("Verify tweaks").size(13.5), |ui| {
+                            if ui.button("This install (lunar.jar + latest bake)").clicked() {
+                                verify_choice = Some(false);
+                                ui.close();
+                            }
+                            if ui.button("This install + every bake cache").clicked() {
+                                verify_choice = Some(true);
+                                ui.close();
+                            }
+                        });
                     });
-                });
+                }
                 ui.add(egui::TextEdit::singleline(&mut self.filter).hint_text("Search modules…").desired_width(200.0));
                 if dirty {
                     ui.label(RichText::new("unsaved changes").color(WARN));
@@ -1402,6 +1478,7 @@ impl App {
         let branches = self.branches.clone();
         let dirty = self.settings != self.settings_baseline;
         let mut save = false;
+        let mut engine_changed = false;
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             egui::Frame::new().inner_margin(Margin::same(24)).show(ui, |ui| {
                 ui.horizontal(|ui| {
@@ -1430,13 +1507,21 @@ impl App {
                 }
                 let s = &mut self.settings;
                 card(ui, "Client", |ui| {
-                    let is_open = s.get("launchMethod").and_then(|v| v.as_str()).unwrap_or("lunar").eq_ignore_ascii_case("openlunar");
+                    let method = s.get("launchMethod").and_then(|v| v.as_str()).unwrap_or("lunar").to_string();
+                    let is_open = method.eq_ignore_ascii_case("openlunar");
+                    let is_badlion = method.eq_ignore_ascii_case("openbadlion");
                     ui.horizontal(|ui| {
-                        if ui.selectable_label(!is_open, RichText::new("  Normal Lunar  ").font(bold(15.0))).clicked() {
+                        if ui.selectable_label(!is_open && !is_badlion, RichText::new("  Normal Lunar  ").font(bold(15.0))).clicked() {
                             s.insert("launchMethod".into(), Value::String("lunar".into()));
+                            engine_changed = true;
                         }
                         if ui.selectable_label(is_open, RichText::new("  OpenLunar  ").font(bold(15.0))).clicked() {
                             s.insert("launchMethod".into(), Value::String("openlunar".into()));
+                            engine_changed = true;
+                        }
+                        if ui.selectable_label(is_badlion, RichText::new("  Badlion  ").font(bold(15.0))).clicked() {
+                            s.insert("launchMethod".into(), Value::String("openbadlion".into()));
+                            engine_changed = true;
                         }
                     });
                     ui.add_space(4.0);
@@ -1462,6 +1547,40 @@ impl App {
                         );
                         ui.add_space(4.0);
                         text_row(ui, s, "openLunarInstanceDir", "OpenLunar instance folder", "blank = download / auto-detect");
+                    } else if is_badlion {
+                        ui.label(
+                            RichText::new(
+                                "Launches Badlion through OpenBadlion's runtime, with the Badlion Solar Engine attached. \
+                                 Memory and window size still apply; the join-server and fullscreen options are not used by \
+                                 Badlion's native launcher. (Profile, branch and JRE do not apply.)",
+                            )
+                            .size(12.0)
+                            .color(MUTED),
+                        );
+                        ui.add_space(4.0);
+                        bool_row(ui, s, "badlionAutoDownload", "Download OpenBadlion automatically (no Prism needed)");
+                        ui.label(
+                            RichText::new(
+                                "On first launch the launcher fetches OpenBadlion from its Codeberg releases (checksum-verified) \
+                                 and sets up its runtime. Badlion's own backend and client files download on first run.",
+                            )
+                            .size(12.0)
+                            .color(MUTED),
+                        );
+                        ui.add_space(4.0);
+                        text_row(ui, s, "badlionVariant", "OpenBadlion variant", "badlion-1.8-badlion");
+                        text_row(ui, s, "badlionInstanceDir", "OpenBadlion instance folder", "blank = download / auto-detect");
+                        ui.add_space(4.0);
+                        path_row(ui, s, "badlionAgentJar", "Badlion engine jar", "solar-engine-badlion.jar", "JAR files|*.jar|All files|*.*");
+                        path_row(ui, s, "badlionConfigPath", "Badlion engine config.json", "config-badlion.json", "JSON files|*.json|All files|*.*");
+                        ui.label(
+                            RichText::new(
+                                "The Solar Engine page edits the active engine config (Badlion when this mode is selected). \
+                                 The launcher attaches the Badlion engine through OpenBadlion's openclient.properties setting.",
+                            )
+                            .size(12.0)
+                            .color(MUTED),
+                        );
                     } else {
                         ui.label(
                             RichText::new("The normal launch: Solar Tweaks Reborn launches Lunar directly from your installed Lunar files.")
@@ -1614,7 +1733,9 @@ impl App {
                 }
             });
         });
-        if save {
+        if engine_changed {
+            self.switch_engine(&ctx);
+        } else if save {
             self.save_then(&ctx, After::Save, false);
         }
     }
@@ -1705,10 +1826,18 @@ impl App {
     // ----------------------------------------------------------------- customize
     fn customize(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
+        let badlion = self.is_badlion_launch();
+        let agent_key = if badlion { "badlionAgentJar" } else { "agentJar" };
+        let config_key = if badlion { "badlionConfigPath" } else { "configPath" };
+        let agent_label = if badlion { "Badlion engine jar" } else { "Engine jar" };
+        let config_label = if badlion { "Badlion engine config.json" } else { "Engine config.json" };
+        let agent_hint = if badlion { "solar-engine-badlion.jar" } else { "solar-engine-modern.jar" };
+        let config_hint = if badlion { "config-badlion.json" } else { "config.json" };
+        let engine_card_title = if badlion { "Badlion engine files" } else { "Engine files" };
         let overrides = self.overrides_dir();
         let solar_home = self.solar_home();
         let config_dir = self
-            .setting_str("configPath")
+            .engine_config_path()
             .map(PathBuf::from)
             .and_then(|p| p.parent().map(|d| d.to_path_buf()));
         let logo_installed = overrides.as_ref().map(|d| d.join("logo-files.txt").exists()).unwrap_or(false);
@@ -1820,12 +1949,12 @@ impl App {
                             }
                         });
                     });
-                    card(&mut cols[1], "Engine files", |ui| {
+                    card(&mut cols[1], engine_card_title, |ui| {
                         let s = &mut self.settings;
                         ui.label(RichText::new("Used every time the game starts. Save (or launching) writes them to launcher-settings.json.").size(12.5).color(MUTED));
                         ui.add_space(4.0);
-                        path_row(ui, s, "agentJar", "Engine jar", "solar-engine-modern.jar", "JAR files|*.jar|All files|*.*");
-                        path_row(ui, s, "configPath", "Engine config.json", "config.json", "JSON files|*.json|All files|*.*");
+                        path_row(ui, s, agent_key, agent_label, agent_hint, "JAR files|*.jar|All files|*.*");
+                        path_row(ui, s, config_key, config_label, config_hint, "JSON files|*.json|All files|*.*");
                         ui.add_space(4.0);
                         ui.horizontal(|ui| {
                             if ui.add(ghost_button("Open engine folder")).clicked() {
@@ -1902,7 +2031,11 @@ impl App {
                 card(ui, "Config presets", |ui| {
                     ui.label(
                         RichText::new(
-                            "Applies to config.json and saves it right away (config.json.bak is kept). Minimal leaves only the privacy module on; All tweaks turns every module and option on, including alerts and overlays.",
+                            if badlion {
+                                "Applies to config-badlion.json and saves it right away (config-badlion.json.bak is kept). All tweaks turns every module and option on, including the experimental local cosmetic override."
+                            } else {
+                                "Applies to config.json and saves it right away (config.json.bak is kept). Minimal leaves only the privacy module on; All tweaks turns every module and option on, including alerts and overlays."
+                            },
                         )
                         .size(12.5)
                         .color(MUTED),
@@ -1912,8 +2045,10 @@ impl App {
                         if ui.add(ghost_button("Recommended")).on_hover_text("The shipped defaults.").clicked() {
                             preset = Some("recommended".into());
                         }
-                        if ui.add(ghost_button("Minimal")).on_hover_text("Privacy only.").clicked() {
-                            preset = Some("minimal".into());
+                        if !badlion {
+                            if ui.add(ghost_button("Minimal")).on_hover_text("Privacy only.").clicked() {
+                                preset = Some("minimal".into());
+                            }
                         }
                         if ui.add(ghost_button("All tweaks")).on_hover_text("Every module and option on.").clicked() {
                             preset = Some("all".into());
@@ -1930,7 +2065,7 @@ impl App {
                     });
                     if let Some(e) = &cfg_error {
                         ui.add_space(4.0);
-                        ui.colored_label(BAD, format!("Current config.json: {e}"));
+                        ui.colored_label(BAD, format!("Current {}: {e}", if badlion { "config-badlion.json" } else { "config.json" }));
                     }
                 });
             });

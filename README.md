@@ -28,6 +28,10 @@ Engine, ported to modern Lunar) plus a standalone launcher.
   attached, as a separate option to the normal Lunar launch — no Prism or other launcher involved.
   The launcher downloads OpenLunar itself from its checksum-verified Codeberg releases (or reuses an
   existing Prism/PolyMC instance); Lunar and its Java runtime download on first run.
+- Optional **Badlion** launch mode (Settings → Lunar → Client): the launcher runs
+  [OpenBadlion](https://codeberg.org/openclient/OpenBadlion) with the Badlion Solar Engine attached,
+  as a separate option to the normal Lunar launch. The launcher downloads OpenBadlion itself from
+  its checksum-verified Codeberg releases (or reuses an existing OpenBadlion instance).
 
 It is cosmetic and QoL only: no gameplay advantages. Not affiliated with Lunar Client, Mojang or Microsoft.
 
@@ -73,11 +77,43 @@ When the launcher's Game module is `forge`, the **Mods** tab manages the profile
   when it is not forge yet.
 - Changes apply the next time Forge starts. The plain C# launcher window has the same **Mods** tab.
 
+### Badlion (OpenBadlion)
+
+In **Settings → Lunar → Client**, pick **Badlion** and press **LAUNCH GAME**. On the first launch the
+launcher fetches the latest OpenBadlion bootstrap from its Codeberg release (checksum-verified), sets
+up a managed instance under `launcher\cache\openbadlion\...`, and lets Badlion download its own
+backend and client files on first run. Set an OpenBadlion instance folder to reuse an existing
+OpenBadlion instance instead, or turn off automatic download. The default `badlionVariant` is
+`badlion-1.8-badlion`; `badlion-1.8-badlion-optifine` is also available.
+
+The Badlion engine files are `solar-engine-badlion.jar` and `config-badlion.json`. The launcher
+writes the agent selection into the instance's `openclient.properties` (`solarTweaks=on`), because
+OpenBadlion's runtime reads the agent from there rather than from `JAVA_TOOL_OPTIONS`. It bundles an
+updated `openbadlion-runtime` and overlays it into the extracted OpenBadlion runtime when needed;
+this supplies the Solar Engine hook and the Windows backend's required `Badlion Client.exe`. The
+Badlion engine source is in `badlion-engine/` (GPLv3).
+
+The active account from the account pill is used for Badlion; it must have a usable Microsoft
+refresh token. The Solar Engine page follows the selected client: with Badlion chosen it edits
+`config-badlion.json` using the Badlion engine's schema, while the Lunar modes edit `config.json`.
+The engine jar/config paths stay under Settings → Lunar → Client. Badlion's
+native launcher currently ignores the join-server and fullscreen options. With Badlion selected,
+the Solar Engine page can enable **Local Cosmetic Unlock** (the full local cosmetic/emote catalog
+and local equip overlay; off by default in the bundled config) and **Badlion Ads & Upsells**
+(main-menu ad panels plus the Cosmetics Store/Premium UI; Cosmetics opens on Your Cosmetics).
+Local selections are saved next to the engine config in `cosmetic-selections.properties` and
+reapplied on the next launch. These are local-only: the server remains authoritative and other
+players do not see local items or equips. Badlion's own client is not designed for third-party Java
+agents; use at your own risk and follow server rules.
+
 ## What's in this repo
 
 | Path | What it is |
 |---|---|
 | `engine/` | The Solar Engine agent (Kotlin + ASM), with its history from the `modern-lunar` branch. |
+| `badlion-engine/` | The Badlion-compatible Solar Engine fork (Kotlin + ASM, GPLv3) used by Badlion mode. |
+| `openbadlion-runtime/` | OpenBadlion's runtime (MIT), overlaid into its extracted bootstrap for Solar Engine and Windows backend support. |
+| `solar-engine-badlion.jar` / `config-badlion.json` | Badlion engine build and its default configuration. |
 | `launcher/` | The launcher: `solar-cli.exe` / `SolarLauncher.exe` (C#) and the `solar-launcher.exe` window (Rust, `launcher/ui`). |
 | `installer/` | The Windows installer and `build-installer.ps1`, which builds everything into one setup exe. |
 | `overrides/` | Menu script and styles (`menu.js`, `menu.css`) and the asset overrides (logos, icons, backgrounds). |
@@ -98,6 +134,8 @@ When the launcher's Game module is `forge`, the **Mods** tab manages the profile
   `bugfixes.teamRemoveNull` is a Solar Engine guard for Lunar's own `Scoreboard.removeTeam` handler.
 - OpenLunar launch mode: runs an [OpenLunar](https://codeberg.org/openclient/OpenLunar) instance
   (MIT) directly; the launcher acts as OpenLunar's bootstrap and attaches the Solar Engine.
+- Badlion launch mode: runs an [OpenBadlion](https://codeberg.org/openclient/OpenBadlion) runtime
+  (MIT) directly, with a Badlion-compatible Solar Engine fork (GPLv3, source in `badlion-engine/`).
 
 ## Tweaks (config keys)
 

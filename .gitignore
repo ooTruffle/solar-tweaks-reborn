@@ -13,3 +13,5 @@ launcher/running.json
 *.bak
 solar-engine-modern.jar
 solar-engine-modern.next.jar
+solar-engine-badlion.jar
+cosmetic-selections.properties

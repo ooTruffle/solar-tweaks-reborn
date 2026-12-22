@@ -217,6 +217,13 @@ namespace SolarLauncher
             eff.Set("fullscreen", s.Fullscreen); eff.Set("extraJvmArgs", s.ExtraJvmArgs); eff.Set("extraGameArgs", s.ExtraGameArgs);
             eff.Set("server", s.Server); eff.Set("jre", s.Jre); eff.Set("solarEnabled", s.SolarEnabled); eff.Set("agentJar", s.AgentJar);
             eff.Set("configPath", s.ConfigPath); eff.Set("schemaPath", s.SchemaPath); eff.Set("useLaunchApi", s.UseLaunchApi);
+            eff.Set("launchMethod", s.LaunchMethod);
+            eff.Set("badlionAutoDownload", s.BadlionAutoDownload);
+            eff.Set("badlionInstanceDir", s.BadlionInstanceDir);
+            eff.Set("badlionVariant", s.BadlionVariant);
+            eff.Set("badlionAgentJar", s.BadlionAgentJar);
+            eff.Set("badlionConfigPath", s.BadlionConfigPath);
+            eff.Set("badlionSchemaPath", s.BadlionSchemaPath);
             eff.Set("enableAttach", s.EnableAttach); eff.Set("launcherVersion", s.LauncherVersion);
             eff.Set("assetIndex", s.AssetIndex); eff.Set("canaryPreference", s.CanaryPreference);
             o.Set("settings", eff);
@@ -281,7 +288,7 @@ namespace SolarLauncher
         static int SchemaJson()
         {
             LauncherSettings s = LauncherSettings.Load();
-            ConfigSchema sc = ConfigSchema.Load(s.SchemaPath);
+            ConfigSchema sc = ConfigSchema.Load(s.ActiveSchemaPath);
             Emit("SCHEMA", Json.Compact(NodeJson(sc.Root)));
             return 0;
         }
@@ -323,6 +330,17 @@ namespace SolarLauncher
         static int DryRun(List<string> a)
         {
             LauncherSettings s = LauncherSettings.Load();
+            if (s.IsBadlionLaunch)
+            {
+                JObj badlion = new JObj();
+                badlion.Set("lines",
+                    "Badlion is launched through OpenBadlion's runtime (Bun + native host). " +
+                    "The exact command is built at launch; account tokens are never printed.\n" +
+                    "When the Solar Engine toggle is on, the Badlion engine is attached through openclient.properties.");
+                badlion.Set("command", "Badlion via OpenBadlion (command generated at launch; tokens hidden)");
+                Emit("COMMAND", Json.Compact(badlion));
+                return 0;
+            }
             PrepareOptions o = new PrepareOptions(); o.DryRun = true;
             o.AnonymousApi = a.Contains("--anon-api");
             Prepared p = Core.Prepare(s, o, (r, usable) =>
@@ -341,6 +359,12 @@ namespace SolarLauncher
         static int Check()
         {
             LauncherSettings s = LauncherSettings.Load();
+            if (s.IsBadlionLaunch)
+            {
+                Log("Badlion is launched through OpenBadlion; its runtime and client files are checked and updated on launch.");
+                Emit("DONE", "{}");
+                return 0;
+            }
             Lunar.LauncherVersion = s.EffectiveLauncherVersion;
             LaunchManifest m = Lunar.FetchLaunch(s, Lunar.InstallationId(), Log);
             FileReport r = Lunar.Verify(m, s.EffectiveAssetIndex);
@@ -362,6 +386,7 @@ namespace SolarLauncher
         static int Launch()
         {
             LauncherSettings s = LauncherSettings.Load();
+            if (s.IsBadlionLaunch) return LaunchOpenBadlion(s);
             if (s.SolarEnabled && !File.Exists(s.AgentJar)) throw new FileNotFoundException("Solar Engine jar not found: " + s.AgentJar);
             if (string.Equals(s.LaunchMethod, "openlunar", StringComparison.OrdinalIgnoreCase)) return LaunchOpenLunar(s);
             Prepared p = Core.Prepare(s, new PrepareOptions(), AskUpdate, Log);
@@ -413,6 +438,42 @@ namespace SolarLauncher
             string logFile = Path.Combine(AppPaths.LogsDir, "game-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".log");
             Log("Starting Lunar " + s.Version + " via OpenLunar as " + acc.Name + (s.SolarEnabled ? " with Solar Engine" : "") + "...");
             int code = OpenLunar.Run(inst, s, acc, s.AgentJar, s.ConfigPath, logFile, Log, pid =>
+            {
+                JObj st = new JObj();
+                st.Set("pid", new JNum(pid.ToString()));
+                st.Set("log", logFile);
+                Emit("STARTED", Json.Compact(st));
+                Log("Game started (PID " + pid + ").");
+            });
+            JObj ex = new JObj();
+            ex.Set("code", new JNum(code.ToString()));
+            Emit("EXITED", Json.Compact(ex));
+            Log("Game exited (exit code " + code + ").");
+            return 0;
+        }
+
+        /// <summary>
+        /// Launches Badlion through an OpenBadlion instance/runtime. The Badlion runtime strips JAVA_TOOL_OPTIONS,
+        /// so the Badlion Solar Engine is attached from openclient.properties instead.
+        /// </summary>
+        static int LaunchOpenBadlion(LauncherSettings s)
+        {
+            GameLauncher.RequireSupportedVersion(s);   // 1.8 only
+            if (s.SolarEnabled)
+            {
+                if (!File.Exists(s.BadlionAgentJar))
+                    throw new FileNotFoundException("Badlion Solar Engine jar not found: " + s.BadlionAgentJar);
+                if (!File.Exists(s.BadlionConfigPath))
+                    throw new FileNotFoundException("Badlion Solar Engine config not found: " + s.BadlionConfigPath);
+            }
+            Account acc = Auth.Active();
+            if (acc == null) throw new AuthException("No account is signed in. Sign in first, then launch.");
+            acc = Auth.EnsureFresh(acc, Log);
+            OpenBadlion.Instance inst = OpenBadlion.Detect(s, Log);
+            Log("OpenBadlion instance: " + inst.GameDir);
+            string logFile = Path.Combine(AppPaths.LogsDir, "game-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".log");
+            Log("Starting Badlion " + s.Version + " via OpenBadlion as " + acc.Name + (s.SolarEnabled ? " with Solar Engine" : "") + "...");
+            int code = OpenBadlion.Run(inst, s, acc, s.BadlionAgentJar, s.BadlionConfigPath, logFile, Log, pid =>
             {
                 JObj st = new JObj();
                 st.Set("pid", new JNum(pid.ToString()));

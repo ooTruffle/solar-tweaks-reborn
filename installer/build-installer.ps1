@@ -35,6 +35,16 @@ try {
 $jar = Get-ChildItem (Join-Path $root 'engine\agent\build\libs') -Filter 'solar-engine-modern-*.jar' | Select-Object -First 1
 if (-not $jar) { throw "The engine jar was not built." }
 
+Step 'Badlion engine'
+Push-Location (Join-Path $root 'badlion-engine')
+try {
+    $env:JAVA_HOME = $JavaHome
+    & .\gradlew.bat -q :agent:shadowJar --no-daemon
+    if ($LASTEXITCODE -ne 0) { throw "The Badlion engine build failed." }
+} finally { Pop-Location }
+$badlionJar = Get-ChildItem (Join-Path $root 'badlion-engine\agent\build\libs') -Filter 'Solar-Engine-Badlion-*.jar' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+if (-not $badlionJar) { throw "The Badlion engine jar was not built." }
+
 Step 'Launcher'
 & cmd /c (Join-Path $root 'launcher\build.cmd')
 if ($LASTEXITCODE -ne 0) { throw "The launcher build failed." }
@@ -43,9 +53,13 @@ Step 'Staging'
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Force $stage | Out-Null
 Copy-Item $jar.FullName (Join-Path $stage 'solar-engine-modern.jar')
+Copy-Item $badlionJar.FullName (Join-Path $stage 'solar-engine-badlion.jar')
 foreach ($f in 'config.json', 'README.md', 'verify.ps1', 'make-logo.ps1', 'import-overlay.ps1', 'enable-solar.ps1') {
     Copy-Item (Join-Path $root $f) $stage
 }
+Copy-Item (Join-Path $root 'config-badlion.json') $stage
+Copy-Item (Join-Path $root 'badlion-engine\LICENSE.md') (Join-Path $stage 'BADLION-ENGINE-LICENSE.md')
+Copy-Item (Join-Path $root 'openbadlion-runtime') $stage -Recurse
 Copy-Item (Join-Path $root 'engine\LICENSE.md') (Join-Path $stage 'LICENSE.md')
 Copy-Item (Join-Path $root 'overrides') $stage -Recurse
 Copy-Item (Join-Path $root 'branding') $stage -Recurse
@@ -53,6 +67,9 @@ Copy-Item (Join-Path $root 'branding') $stage -Recurse
 $schema = 'engine\agent\src\main\kotlin\com\solartweaks\engine\Configuration.kt'
 New-Item -ItemType Directory -Force (Split-Path (Join-Path $stage $schema)) | Out-Null
 Copy-Item (Join-Path $root $schema) (Join-Path $stage $schema)
+$badlionSchema = 'badlion-engine\agent\src\main\kotlin\com\solartweaks\engine\Configuration.kt'
+New-Item -ItemType Directory -Force (Split-Path (Join-Path $stage $badlionSchema)) | Out-Null
+Copy-Item (Join-Path $root $badlionSchema) (Join-Path $stage $badlionSchema)
 $l = Join-Path $stage 'launcher'
 New-Item -ItemType Directory -Force $l | Out-Null
 foreach ($f in 'SolarLauncher.exe', 'solar-cli.exe', 'solar-launcher.exe', 'README.md') {

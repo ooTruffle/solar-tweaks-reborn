@@ -1,0 +1,95 @@
+{
+ "schemaVersion": 1,
+ "backends": {
+  "fc7c4bc7811403dcc97f6e8d78b40921ad2a37be7a9eb0999d447c950c5166f9": {
+   "launcherNodeSha256": "2ae3c372fe9e02bf6889ea3d7c97a20e42f3293d37f9270d80b257ad3769c1fd",
+   "keys": [
+    "0x3f2373d16561d26d",
+    "0x9f8c3c74b737958a",
+    "0x4f41e87bc1882a4f",
+    "0x798b4d6ec41abb2c",
+    "0x9781dff5bd2e7ae1",
+    "0x5d0dd8f89363827e"
+   ],
+   "hookNameOffsets": [
+    3027634,
+    3027652,
+    3027690,
+    3027700,
+    3027778,
+    3027813,
+    3031004,
+    3031017,
+    3031052,
+    3031062,
+    3031208,
+    3031267,
+    3080347,
+    3080428,
+    3080449,
+    3080502,
+    3080529,
+    3080577
+   ],
+   "statusSender": {
+    "offset": 5026960,
+    "entryByte": 65
+   }
+  }
+ },
+ "clients": {
+  "6de41fe953fe2e4e5d8443e2822f8ecfe4615522a12551505e533aa94682e908": {
+   "glTweakerSha256": "b28756bc83b25cd241d8895a37a775cd2a018104ff64d335cdc544185181434d",
+   "producers": [
+    {
+     "class": "net/badlion/a/Lt",
+     "classSha256": "d304feb0c09073c271e26309ee844ef50845e791fdbd41f661d53cce4d6b866e",
+     "method": "a",
+     "descriptor": "(Lnet/badlion/a/No;Lcom/google/gson/JsonObject;)V"
+    },
+    {
+     "class": "net/badlion/a/Lt",
+     "classSha256": "d304feb0c09073c271e26309ee844ef50845e791fdbd41f661d53cce4d6b866e",
+     "method": "b",
+     "descriptor": "(Ljava/lang/String;Lcom/google/gson/JsonObject;)V"
+    },
+    {
+     "class": "net/badlion/a/Lu",
+     "classSha256": "f033d93db8720d64a96f2f29c22354eed3e670db6b6b5d06524e2e2140b9cd96",
+     "method": "run",
+     "descriptor": "()V"
+    },
+    {
+     "class": "net/badlion/a/Lv",
+     "classSha256": "9f8b20dd7ca5429e235d52bb3bb8ebdc4f71797c0a26dff5e91b9a1ecd7e3d61",
+     "method": "run",
+     "descriptor": "()V"
+    },
+    {
+     "class": "net/badlion/a/OE",
+     "classSha256": "1d265c531b4bdb2dd77e1f98c6257cc14163ce79378c10c38a8aa49478c5a782",
+     "method": "run",
+     "descriptor": "()V"
+    },
+    {
+     "class": "net/badlion/a/aAb",
+     "classSha256": "d3b0bf2650ddc76d360e523392585382bab9752b6af8785a94065d9d6b4825a5",
+     "method": "a",
+     "descriptor": "(Lnet/badlion/a/aAa;)V"
+    },
+    {
+     "class": "net/badlion/a/aAd",
+     "classSha256": "1ef9e866fedac675aea418d6e47f1a0fdf8695d7ddb20193b5156b13808f19f0",
+     "method": "run",
+     "descriptor": "()V"
+    },
+    {
+     "class": "net/badlion/a/dn",
+     "classSha256": "7f9b603befc70b954675bca2e904f88fc3f3cef865877381149737536dd4a9a7",
+     "method": "a",
+     "descriptor": "(Lnet/badlion/a/dl;)V"
+    }
+   ]
+  }
+ }
+}

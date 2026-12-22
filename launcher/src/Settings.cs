@@ -66,14 +66,35 @@ namespace SolarLauncher
             }
             set { Put("schemaPath", value); }
         }
-        /// <summary>Which client to launch: "lunar" (our direct Lunar launch) or "openlunar" (the OpenLunar instance).</summary>
+        /// <summary>Which client to launch: "lunar", "openlunar" (OpenLunar instance) or "openbadlion" (OpenBadlion runtime).</summary>
         public string LaunchMethod { get { return S("launchMethod", "lunar"); } set { Put("launchMethod", value); } }
+        public bool IsBadlionLaunch { get { return string.Equals(LaunchMethod, "openbadlion", StringComparison.OrdinalIgnoreCase); } }
         /// <summary>Optional: the OpenLunar instance folder (or its game dir). Empty = auto-detect an openlunar-* instance.</summary>
         public string OpenLunarInstanceDir { get { return S("openLunarInstanceDir", ""); } set { Put("openLunarInstanceDir", value); } }
         /// <summary>When no OpenLunar instance is set or found, download one from OpenLunar's Codeberg releases.</summary>
         public bool OpenLunarAutoDownload { get { return Data.Bool("openLunarAutoDownload", true); } set { Put("openLunarAutoDownload", value); } }
         /// <summary>Which OpenLunar 1.8.9 variant to download (index.json id). Default is Lunar + OptiFine.</summary>
         public string OpenLunarVariant { get { return S("openLunarVariant", "lunar-1.8-lunar"); } set { Put("openLunarVariant", value); } }
+        /// <summary>Optional: an OpenBadlion instance folder (or its game dir). Empty = auto-detect/download.</summary>
+        public string BadlionInstanceDir { get { return S("badlionInstanceDir", ""); } set { Put("badlionInstanceDir", value); } }
+        /// <summary>When no OpenBadlion instance is set or found, set one up from OpenBadlion's Codeberg releases.</summary>
+        public bool BadlionAutoDownload { get { return Data.Bool("badlionAutoDownload", true); } set { Put("badlionAutoDownload", value); } }
+        /// <summary>OpenBadlion variant id to provision (1.8.9 variants only).</summary>
+        public string BadlionVariant { get { return S("badlionVariant", "badlion-1.8-badlion"); } set { Put("badlionVariant", value); } }
+        public string BadlionAgentJar { get { return S("badlionAgentJar", Path.Combine(AppPaths.SolarHome, "solar-engine-badlion.jar")); } set { Put("badlionAgentJar", value); } }
+        public string BadlionConfigPath { get { return S("badlionConfigPath", Path.Combine(AppPaths.SolarHome, "config-badlion.json")); } set { Put("badlionConfigPath", value); } }
+        public string BadlionSchemaPath
+        {
+            get
+            {
+                return S("badlionSchemaPath", Path.Combine(AppPaths.SolarHome, "badlion-engine", "agent", "src", "main", "kotlin",
+                    "com", "solartweaks", "engine", "Configuration.kt"));
+            }
+            set { Put("badlionSchemaPath", value); }
+        }
+        public string ActiveAgentJar { get { return IsBadlionLaunch ? BadlionAgentJar : AgentJar; } }
+        public string ActiveConfigPath { get { return IsBadlionLaunch ? BadlionConfigPath : ConfigPath; } }
+        public string ActiveSchemaPath { get { return IsBadlionLaunch ? BadlionSchemaPath : SchemaPath; } }
         public bool UseLaunchApi { get { return Data.Bool("useLaunchApi", true); } set { Put("useLaunchApi", value); } }
         public bool EnableAttach { get { return Data.Bool("enableAttach", false); } set { Put("enableAttach", value); } }
         public string LauncherVersion { get { return S("launcherVersion", "auto"); } set { Put("launcherVersion", value); } }

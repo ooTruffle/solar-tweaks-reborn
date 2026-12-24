@@ -18,6 +18,9 @@ Engine, ported to modern Lunar) plus a standalone launcher.
   in the tab list, Lunar's logo for everyone else.
 - No crash reports or analytics sent to Lunar; no blog posts, promotions or store badges, and no
   Shop button or Lunar+ prompt in the wardrobe.
+- The wardrobe's **Cloth Cloak** option, Lunar's own cloak physics, can be enabled without Lunar+:
+  the `clothCloaks` tweak (off by default) removes the client-side Lunar+ check for that option.
+  When the option is on, the client sends the same cloak metadata a Lunar+ account sends.
 - The launcher is for Minecraft 1.8 only, lets you pick its accent colour, and checks GitHub for a
   new release each time it opens (Settings → Launcher → Updates, or the banner on the home page, updates in
   one click).
@@ -155,6 +158,7 @@ agents; use at your own risk and follow server rules.
 | `mainMenu.hideButtons` | Satellite, XboxFriends, Language, Realms, RewindEditor, ReplayViewer, Flashback, store, discover | Leaves these buttons out of what the menu page receives. They stay registered inside Lunar, because removing them there crashes Lunar's menu code. Other keys: `btnMenu`, `btnLocker`, `btnOptions`, `btnModMenu`, `singleplayer`, `multiplayer`. | matched (3 menu models; `MULTIPLE classes` is expected) |
 | `mainMenu.hideCards` | advent, discordCta, wrapped | Removes home-screen extras Lunar enables through its theme `additions` list. Other values: `countdown`, `radio`, `blog`, `santaHat`. | matched |
 | `clientTags` | on | Reports Solar Tweaks to the ClientTag server (`server`, default `https://clienttags.fluffykiwi.net`) and puts the Solar Tweaks logo beside the nametag and in the tab list for players around you who report it; Lunar's own logo is kept for everyone else. | matched (tab list + nametag) |
+| `clothCloaks` | off | Lets the wardrobe's per-cloak "Cloth Cloak" option be toggled without Lunar+. The check is in the client's cosmetics UI; this uses Lunar's own cloth-cloak physics rather than a custom renderer. | matched (3 sites) |
 | `privacy.blockCrashReports` | on | Lunar's Sentry crash reporter never starts, so crashes, breadcrumbs and log attachments are not sent. | matched (Genesis jar, bakes) |
 | `privacy.blockAnalytics` | on | Lunar's analytics client (`analytics.lunarclientprod.com`) is pointed at a closed local port, so its events never leave the PC. | matched (`lunar.jar`, bakes) |
 | `debug` | off | Logs every transform, not just the first one | – |
@@ -343,7 +347,6 @@ Not ported because modern Lunar changed:
   keys resolved through `lunar-lang.jar`. Swapping the keys would break the lookup, so they were not ported.
 - **Nick hider text**: Lunar now has its own "ownName" setting for this.
 - **Hurt camera multiplier**: Lunar now has its own hurt-shake intensity setting.
-- **Cloth cloaks**: cloth is now a per-cosmetic setting, and the old Lunar+ gate was not found.
 - No dedicated Lunar+ upsell nag was found beyond the metadata `storeBadge` and promotion pushes.
 
 ## Risks and caveats
@@ -360,8 +363,10 @@ Not ported because modern Lunar changed:
   own risk and could in principle get your Lunar account (cosmetics) actioned. No integrity or
   `-javaagent` detection was found in the current jars. One class reads JVM input arguments, but only to
   build its GC diagnostic log. However, Lunar can add detection at any time, and your JVM arguments,
-  including the `-javaagent` path, may appear in crash reports or diagnostics sent to Lunar. None of
-  the remaining tweaks change what servers see.
+  including the `-javaagent` path, may appear in crash reports or diagnostics sent to Lunar. The
+  `clothCloaks` tweak itself only changes a client-side check, but the option it unlocks is Lunar's
+  own per-cloak cosmetic option: once you turn it on, the client sends that cloak metadata the same
+  way a Lunar+ account does. None of the other tweaks change what servers see.
 - The agent only rewrites constants or replaces small method bodies. It never loads game classes while
   transforming and never calls back into its own code from game code. Its bundled ASM, Kotlin and
   kotlinx libraries are relocated, so they cannot clash with Genesis's ASM or a Fabric mod's Kotlin.

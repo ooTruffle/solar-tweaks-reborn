@@ -57,6 +57,9 @@
       "server": "https://clienttags.fluffykiwi.net",
       "isEnabled": true
     },
+    "clothCloaks": {
+      "isEnabled": false
+    },
     "privacy": {
       "blockCrashReports": true,
       "blockAnalytics": true,

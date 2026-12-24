@@ -41,17 +41,19 @@ private val pendingDisableIds = LinkedHashSet<Int>()
 private var pendingDisableAll = false
 private val localSelections = HashMap<Any, Int>()
 private val locallyDisabledTypes = HashSet<Any>()
-private var locallyDisableAll = false
 private var persistedSelectionsLoaded = false
 private var lastPersistError = ""
+@Volatile
+private var suppressEquipCaptureUntil = 0L
 
 /**
  * Local-only cosmetic/emote unlock, ported from the OpenBadlion cosmetic research agent.
  *
  * The client's own catalog is used to synthesize entries into the local wardrobe list and
- * rebuild its owned cache. Everything is memory-only: no request is sent, the server still
- * decides what may actually be equipped, and other players never see local entries. Badlion
- * class names are pinned to the 1.8.9 client build this fork targets.
+ * rebuild its owned cache. No request is sent, the server still decides what may actually be
+ * equipped, and other players never see local entries. Selected type/id entries are persisted in a
+ * sidecar next to the engine config. Badlion class names are pinned to the 1.8.9 client build this
+ * fork targets.
  */
 fun applyLocalCosmeticOverrides() {
     if (!isModuleEnabled<BadlionLocalCosmetics>()) return
@@ -69,17 +71,20 @@ fun applyLocalCosmeticOverrides() {
     val manager = runCatching { dbClass.getMethod("eY").invoke(db) }.getOrNull() ?: return
     val loader = dbClass.classLoader
 
+    var injected = false
     if (module.addCatalogToOwnedCache) {
-        runCatching { unlockCatalog(manager, loader) }
+        injected = runCatching { unlockCatalog(manager, loader) }
             .onFailure { logCosmeticFailure(it) }
+            .getOrDefault(false)
     }
     if (module.seedEmoteEntitlements) {
-        runCatching { unlockEmotes(db, dbClass, manager, loader) }
+        injected = runCatching { unlockEmotes(db, dbClass, manager, loader) }
             .onFailure { logCosmeticFailure(it) }
+            .getOrDefault(false) || injected
     }
     runCatching { ensureEquipCapture(manager) }
         .onFailure { logCosmeticFailure(it) }
-    runCatching { applyEquipOverlay(manager, loader) }
+    runCatching { applyEquipOverlay(manager, loader, injected) }
         .onFailure { logCosmeticFailure(it) }
 }
 
@@ -153,6 +158,7 @@ private fun defaultReturn(type: Class<*>): Any? = when {
 }
 
 private fun parseEquipEvent(event: Any) {
+    if (System.currentTimeMillis() < suppressEquipCaptureUntil) return
     val message = runCatching { event.javaClass.getMethod("getMessage").invoke(event) }.getOrNull() ?: return
     val format = runCatching { message.javaClass.getMethod("getFormat").invoke(message) as? String }.getOrNull()
     val formatted = runCatching { message.javaClass.getMethod("getFormattedMessage").invoke(message) as? String }.getOrNull()
@@ -175,7 +181,7 @@ private fun parseEquipEvent(event: Any) {
     }
 }
 
-private fun applyEquipOverlay(manager: Any, loader: ClassLoader?) {
+private fun applyEquipOverlay(manager: Any, loader: ClassLoader?, injectionChanged: Boolean) {
     val state = fieldValueOfType(manager, COSMETIC_STATE) ?: return
     val list = field(state.javaClass, "cosmetics")?.get(state) as? MutableList<*> ?: return
     val itemClass = badlionClass(COSMETIC_ITEM, loader) ?: return
@@ -190,7 +196,7 @@ private fun applyEquipOverlay(manager: Any, loader: ClassLoader?) {
         if (entry == null) continue
         enabledById.getOrPut(itemId.getInt(entry)) { ArrayList() }.add(entry)
     }
-    loadPersistedSelections(items, itemType)
+    val loadedNow = loadPersistedSelections(items, itemType)
 
     val enableIds = synchronized(equipCaptureLock) {
         val copy = pendingEnableIds.toList()
@@ -208,15 +214,17 @@ private fun applyEquipOverlay(manager: Any, loader: ClassLoader?) {
         value
     }
 
+    var processed = false
     var persistedDirty = disableAll
     if (disableAll) {
         localSelections.clear()
         locallyDisabledTypes.clear()
-        locallyDisableAll = true
+        processed = true
     }
 
     for (id in enableIds) {
         val entries = enabledById[id] ?: continue
+        processed = true
         persistedDirty = true
         for (entry in entries) {
             val type = itemType.get(entry) ?: continue
@@ -226,6 +234,7 @@ private fun applyEquipOverlay(manager: Any, loader: ClassLoader?) {
     }
     for (id in disableIds) {
         val entries = enabledById[id] ?: continue
+        processed = true
         persistedDirty = true
         for (entry in entries) {
             val type = itemType.get(entry) ?: continue
@@ -235,6 +244,8 @@ private fun applyEquipOverlay(manager: Any, loader: ClassLoader?) {
     }
     if (persistedDirty) savePersistedSelections()
 
+    if (!injectionChanged && !loadedNow && !processed) return
+
     var changed = false
     synchronized(items) {
         for (entry in items) {
@@ -243,9 +254,9 @@ private fun applyEquipOverlay(manager: Any, loader: ClassLoader?) {
             val id = itemId.getInt(entry)
             val current = activeField.getBoolean(entry)
             val desired = when {
-                locallyDisableAll -> localSelections[type] == id
                 locallyDisabledTypes.contains(type) -> false
                 localSelections.containsKey(type) -> localSelections[type] == id
+                disableAll -> false
                 else -> current
             }
             if (desired != current) {
@@ -254,7 +265,7 @@ private fun applyEquipOverlay(manager: Any, loader: ClassLoader?) {
             }
         }
     }
-    if (changed) {
+    if (injectionChanged || changed) {
         rebuild(state)
     }
 }
@@ -274,12 +285,12 @@ private fun selectionStoreFile(): File? {
  * Restores locally selected cosmetic ids from the sidecar file next to the engine config.
  * Selections are keyed by cosmetic type so repeated ids in different slots stay independent.
  */
-private fun loadPersistedSelections(items: List<Any?>, itemType: Field) {
-    if (persistedSelectionsLoaded) return
-    val file = selectionStoreFile() ?: return
+private fun loadPersistedSelections(items: List<Any?>, itemType: Field): Boolean {
+    if (persistedSelectionsLoaded) return false
+    val file = selectionStoreFile() ?: return false
     if (!file.isFile) {
         persistedSelectionsLoaded = true
-        return
+        return false
     }
 
     val typeByName = HashMap<String, Any>()
@@ -294,31 +305,33 @@ private fun loadPersistedSelections(items: List<Any?>, itemType: Field) {
     val loaded = runCatching { FileInputStream(file).use { properties.load(it) } }.isSuccess
     if (!loaded) {
         persistedSelectionsLoaded = true
-        return
+        return false
     }
     val selectedNames = properties.stringPropertyNames().filter { it.startsWith("selected.") }
-    if (selectedNames.isNotEmpty() && typeByName.isEmpty()) return
+    if (selectedNames.isNotEmpty() && typeByName.isEmpty()) return false
     localSelections.clear()
     locallyDisabledTypes.clear()
-    locallyDisableAll = properties.getProperty("disableAll", "false").toBoolean()
+    var restored = false
     for (name in properties.stringPropertyNames()) {
         if (name.startsWith("selected.")) {
             val type = typeByName[name.removePrefix("selected.")] ?: continue
             val id = properties.getProperty(name).toIntOrNull() ?: continue
             localSelections[type] = id
+            restored = true
         } else if (name.startsWith("disabledType.")) {
             val type = typeByName[name.removePrefix("disabledType.")] ?: continue
             locallyDisabledTypes.add(type)
+            restored = true
         }
     }
     persistedSelectionsLoaded = true
+    return restored
 }
 
 private fun savePersistedSelections() {
     val file = selectionStoreFile() ?: return
     try {
         val properties = Properties()
-        properties.setProperty("disableAll", locallyDisableAll.toString())
         for ((type, id) in localSelections.entries.sortedBy { cosmeticTypeName(it.key) ?: "" }) {
             val name = cosmeticTypeName(type) ?: continue
             properties.setProperty("selected.$name", id.toString())
@@ -347,22 +360,22 @@ private fun markLocalPremium() {
     field(wrapperClass, "premium")?.setBoolean(wrapper, true)
 }
 
-private fun unlockCatalog(manager: Any, loader: ClassLoader?) {
-    val state = fieldValueOfType(manager, COSMETIC_STATE) ?: return
-    val list = field(state.javaClass, "cosmetics")?.get(state) as? MutableList<*> ?: return
-    if (list.isEmpty()) return
-    val catalog = field(manager.javaClass, "registeredCosmetics")?.get(manager) as? Map<*, *> ?: return
-    if (catalog.isEmpty()) return
+private fun unlockCatalog(manager: Any, loader: ClassLoader?): Boolean {
+    val state = fieldValueOfType(manager, COSMETIC_STATE) ?: return false
+    val list = field(state.javaClass, "cosmetics")?.get(state) as? MutableList<*> ?: return false
+    if (list.isEmpty()) return false
+    val catalog = field(manager.javaClass, "registeredCosmetics")?.get(manager) as? Map<*, *> ?: return false
+    if (catalog.isEmpty()) return false
 
-    val itemClass = badlionClass(COSMETIC_ITEM, loader) ?: return
-    val nodeClass = badlionClass(COSMETIC_NODE, loader) ?: return
-    val itemId = field(itemClass, "cosmeticId") ?: return
-    val itemType = field(itemClass, "cosmeticType") ?: return
-    val allocator = unsafeAllocator() ?: return
+    val itemClass = badlionClass(COSMETIC_ITEM, loader) ?: return false
+    val nodeClass = badlionClass(COSMETIC_NODE, loader) ?: return false
+    val itemId = field(itemClass, "cosmeticId") ?: return false
+    val itemType = field(itemClass, "cosmeticType") ?: return false
+    val allocator = unsafeAllocator() ?: return false
     val unsafe = allocator.first
     val allocate = allocator.second
-    val nodeId = method(nodeClass, "brv") ?: return
-    val nodeType = method(nodeClass, "buJ") ?: return
+    val nodeId = method(nodeClass, "brv") ?: return false
+    val nodeType = method(nodeClass, "buJ") ?: return false
 
     var added = 0
     @Suppress("UNCHECKED_CAST")
@@ -388,21 +401,21 @@ private fun unlockCatalog(manager: Any, loader: ClassLoader?) {
         }
     }
     if (added > 0) {
-        rebuild(state)
         if (!catalogNoticeLogged) {
             println("Solar Engine: local wardrobe unlocked ($added catalog entries; ${items.size} local entries)")
             catalogNoticeLogged = true
         }
     }
+    return added > 0
 }
 
-private fun unlockEmotes(db: Any, dbClass: Class<*>, manager: Any, loader: ClassLoader?) {
+private fun unlockEmotes(db: Any, dbClass: Class<*>, manager: Any, loader: ClassLoader?): Boolean {
     val emoteManager = fieldValueOfType(db, EMOTE_MANAGER)
         ?: field(db.javaClass, "ek")?.get(db)
-        ?: return
-    val ids = emoteIds(dbClass, loader) ?: return
-    val cosmetics = emoteCosmeticIds(dbClass, loader, ids) ?: return
-    val owned = field(emoteManager.javaClass, "oT")?.get(emoteManager) as? MutableSet<*> ?: return
+        ?: return false
+    val ids = emoteIds(dbClass, loader) ?: return false
+    val cosmetics = emoteCosmeticIds(dbClass, loader, ids) ?: return false
+    val owned = field(emoteManager.javaClass, "oT")?.get(emoteManager) as? MutableSet<*> ?: return false
     var addedIds = 0
     @Suppress("UNCHECKED_CAST")
     val ownedIds = owned as MutableSet<String>
@@ -444,7 +457,6 @@ private fun unlockEmotes(db: Any, dbClass: Class<*>, manager: Any, loader: Class
                     }
                 }
             }
-            if (addedCosmetics > 0) rebuild(state)
         }
     }
 
@@ -457,6 +469,7 @@ private fun unlockEmotes(db: Any, dbClass: Class<*>, manager: Any, loader: Class
             emoteNoticeLogged = true
         }
     }
+    return addedCosmetics > 0
 }
 
 private fun emoteIds(dbClass: Class<*>, loader: ClassLoader?): List<String>? {
@@ -529,6 +542,7 @@ private fun emoteEntries(
 }
 
 private fun rebuild(state: Any) {
+    suppressEquipCaptureUntil = System.currentTimeMillis() + 3000L
     runCatching { method(state.javaClass, "gt")?.invoke(state) }
 }
 

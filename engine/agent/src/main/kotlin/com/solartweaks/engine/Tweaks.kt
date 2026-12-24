@@ -165,6 +165,31 @@ val allTweaks: List<Tweak> = listOf(
         apply = { _, m, _ -> m.overwrite { add(InsnNode(ICONST_1)) }; "texture override check -> always true" }
     ),
 
+    // ---------------------------------------------------------------- cloth cloak option
+    // The wardrobe's per-cloak "Cloth Cloak" option is Lunar+ gated by a local check in the
+    // cosmetics screen backend:
+    //   Optional.map(<isLunarPlus>).orElse(false).booleanValue()
+    // The same check appears in three places of that class (the option's toggle handler, the
+    // option list and the auto-enable when equipping a second cloth cloak). Replacing the
+    // unboxed result with true lets the option behave as it does for a Lunar+ account, so the
+    // game's own cloth-cloak physics can be enabled. The class is identified by the option id;
+    // the Lunar+ method name and its obfuscated owner are deliberately not matched.
+    Tweak(
+        id = "clothCloaks",
+        needle = "showClothCloaksForOthers",
+        enabled = { it.modules.clothCloaks.isEnabled },
+        matchClass = { it.hasString("showClothCloaksForOthers") },
+        matchMethod = { _, m -> lunarPlusChecks(m).isNotEmpty() },
+        apply = { _, m, _ ->
+            val sites = lunarPlusChecks(m)
+            for (site in sites) {
+                m.instructions.insertBefore(site, InsnNode(POP))
+                m.instructions.set(site, InsnNode(ICONST_1))
+            }
+            "the Cloth Cloak option's Lunar+ check always succeeds (${sites.size} site(s))"
+        }
+    ),
+
     // ---------------------------------------------------------------- launcher promotions
     // Game<->launcher IPC client: handler for PendingPromotionUpdatePush becomes a no-op.
     Tweak(
@@ -186,3 +211,28 @@ private fun profileCapSites(m: MethodNode): List<IntInsnNode> =
         prev is MethodInsnNode && prev.owner == "java/util/List" && prev.name == "size" &&
                 next is JumpInsnNode && next.opcode in setOf(IF_ICMPLT, IF_ICMPGE)
     }
+
+/**
+ * The `Boolean.booleanValue()` calls that unbox `Optional.map(...).orElse(false)` — the
+ * client-side Lunar+ checks around a cloth-cloak option. A preceding Optional.map is required
+ * so ordinary boolean unboxing in the same class is never touched.
+ */
+private fun lunarPlusChecks(m: MethodNode): List<MethodInsnNode> {
+    val real = m.instructions.filter { it.opcode >= 0 }
+    val checks = mutableListOf<MethodInsnNode>()
+    for (i in real.indices) {
+        val insn = real[i] as? MethodInsnNode ?: continue
+        if (insn.owner != "java/lang/Boolean" || insn.name != "booleanValue" || insn.desc != "()Z") continue
+        var j = i - 1
+        if (j >= 0 && real[j] is TypeInsnNode && real[j].opcode == CHECKCAST) j--
+        val orElse = real.getOrNull(j) as? MethodInsnNode ?: continue
+        if (orElse.owner != "java/util/Optional" || orElse.name != "orElse") continue
+        var mapped = false
+        for (k in maxOf(0, i - 8) until i) {
+            val call = real[k] as? MethodInsnNode ?: continue
+            if (call.owner == "java/util/Optional" && call.name == "map") { mapped = true; break }
+        }
+        if (mapped) checks += insn
+    }
+    return checks
+}

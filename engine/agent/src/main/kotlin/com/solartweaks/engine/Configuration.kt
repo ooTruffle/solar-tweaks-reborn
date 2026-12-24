@@ -53,6 +53,13 @@ data class Modules(
     val mainMenu: MainMenu = MainMenu(),
     val clientmeticsCapes: ClientmeticsCapesModule = ClientmeticsCapesModule(),
     val clientTags: ClientTagsModule = ClientTagsModule(),
+    /**
+     * The wardrobe's "Cloth Cloak" option is normally Lunar+ only. This treats the account as
+     * Lunar+ for that option, so it can be toggled and Lunar's own cloth-cloak physics is used.
+     * The check is in the client's cosmetics UI; enabling the option sends the same cloak
+     * metadata Lunar's client sends for a Lunar+ account.
+     */
+    val clothCloaks: Toggle = Toggle(false),
     val privacy: Privacy = Privacy(),
     val bugfixes: Bugfixes = Bugfixes()
 )
